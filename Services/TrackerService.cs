@@ -7,13 +7,15 @@ using Microsoft.Win32;
 namespace YouShi.Services;
 
 /// <summary>
-/// Samples windows once a second. RunSeconds accumulates for every enabled app that owns a
+/// Samples windows once a second. ScreenOnSeconds accumulates once per lit-display tick,
+/// independently of app count. RunSeconds accumulates for every enabled app that owns a
 /// visible main window; ForegroundSeconds accumulates only for the foreground app.
-/// Pauses while locked or when the user paused recording.
+/// Pauses while locked, while the display is off, or when the user paused recording.
 /// </summary>
 public sealed class TrackerService : IDisposable
 {
     private readonly UsageStore _store;
+    private readonly DisplayStateMonitor _display;
     private readonly DispatcherTimer _timer;
     private Dictionary<string, TrackedApp> _enabled = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _runningIds = new(StringComparer.OrdinalIgnoreCase);
@@ -28,6 +30,8 @@ public sealed class TrackerService : IDisposable
     public IReadOnlyCollection<string> RunningIds => _runningIds;
     public string? ForegroundId => _foregroundId;
     public bool IsRecordingNow => !IsPaused && !IsLocked;
+    public bool IsDisplayOn => _display.IsOn;
+    public bool IsDisplayStateAvailable => _display.IsSupported;
 
     /// <summary>Raised on the UI thread whenever durations or running state changed.</summary>
     public event Action? Updated;
@@ -35,6 +39,7 @@ public sealed class TrackerService : IDisposable
     public TrackerService(UsageStore store)
     {
         _store = store;
+        _display = new DisplayStateMonitor(_store.Log);
         ReloadApps();
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -118,16 +123,25 @@ public sealed class TrackerService : IDisposable
         double elapsed = (now - _lastTick).TotalSeconds;
         _lastTick = now;
 
-        bool active = IsRecordingNow && elapsed > 0 && elapsed <= 5.0;
+        bool allowed = IsRecordingNow && elapsed > 0 && elapsed <= 5.0;
+        bool active = allowed && _display.IsOn;
         bool runningChanged = !newRunning.SetEquals(_runningIds);
         bool foregroundChanged = !string.Equals(newForeground, _foregroundId, StringComparison.OrdinalIgnoreCase);
+        bool activeChanged = active != _lastActive;
 
         if (active)
         {
-            if (elapsed > 0.01 && (newRunning.Count > 0 || newForeground != null))
+            if (elapsed > 0.01)
             {
                 DayUsage day = _store.GetOrCreateDay(now);
                 int hour = now.Hour;
+                // This counter is driven by display power, never by summing app durations.
+                day.ScreenOnSeconds = (day.ScreenOnSeconds ?? 0) + elapsed;
+                if (day.ScreenOnHourly == null || day.ScreenOnHourly.Length != 24)
+                    day.ScreenOnHourly = new double[24];
+                if (hour >= 0 && hour < 24)
+                    day.ScreenOnHourly[hour] += elapsed;
+
                 foreach (string id in newRunning)
                 {
                     if (!day.Apps.TryGetValue(id, out AppDayUsage? usage))
@@ -150,7 +164,7 @@ public sealed class TrackerService : IDisposable
                 }
 
                 _ticksSinceSave++;
-                if (_ticksSinceSave >= 10 || runningChanged)
+                if (_ticksSinceSave >= 10 || runningChanged || activeChanged)
                 {
                     _store.SaveUsage();
                     _ticksSinceSave = 0;
@@ -168,7 +182,7 @@ public sealed class TrackerService : IDisposable
                 _store.SaveUsage();
         }
 
-        bool stateChanged = runningChanged || foregroundChanged || active != _lastActive;
+        bool stateChanged = runningChanged || foregroundChanged || activeChanged;
         _lastActive = active;
         _runningIds = newRunning;
         _foregroundId = newForeground;
@@ -244,5 +258,6 @@ public sealed class TrackerService : IDisposable
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _store.SaveUsage();
+        _display.Dispose();
     }
 }

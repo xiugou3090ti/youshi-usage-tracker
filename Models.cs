@@ -47,11 +47,16 @@ public sealed class DayUsage
     /// <summary>Keyed by TrackedApp.Id.</summary>
     public Dictionary<string, AppDayUsage> Apps { get; set; } = new();
 
-    [JsonIgnore]
-    public double TotalRunSeconds => Apps.Values.Sum(a => a.RunSeconds);
+    /// <summary>
+    /// Seconds the physical display was lit while recording was active, independent of how many
+    /// tracked apps were open. Null means this day predates screen-on tracking (v1.0.1 or older).
+    /// This is the only value used for the dashboard's headline duration; app durations are never
+    /// added together to produce it.
+    /// </summary>
+    public double? ScreenOnSeconds { get; set; }
 
-    [JsonIgnore]
-    public double ForegroundSeconds => Apps.Values.Sum(a => a.ForegroundSeconds);
+    /// <summary>Screen-on seconds per hour of the local day, 24 buckets.</summary>
+    public double[] ScreenOnHourly { get; set; } = new double[24];
 }
 
 public sealed class AppDayUsage

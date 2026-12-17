@@ -105,6 +105,21 @@ public sealed class UsageStore
         foreach (DayUsage day in Usage.Days.Values)
         {
             day.Apps ??= new Dictionary<string, AppDayUsage>();
+            if (day.ScreenOnSeconds.HasValue &&
+                (double.IsNaN(day.ScreenOnSeconds.Value) || double.IsInfinity(day.ScreenOnSeconds.Value) || day.ScreenOnSeconds.Value < 0))
+                day.ScreenOnSeconds = 0;
+            if (day.ScreenOnHourly == null || day.ScreenOnHourly.Length != 24)
+            {
+                var fixedHours = new double[24];
+                if (day.ScreenOnHourly != null)
+                    Array.Copy(day.ScreenOnHourly, fixedHours, Math.Min(24, day.ScreenOnHourly.Length));
+                day.ScreenOnHourly = fixedHours;
+            }
+            for (int i = 0; i < 24; i++)
+            {
+                if (double.IsNaN(day.ScreenOnHourly[i]) || double.IsInfinity(day.ScreenOnHourly[i]) || day.ScreenOnHourly[i] < 0)
+                    day.ScreenOnHourly[i] = 0;
+            }
             foreach (AppDayUsage app in day.Apps.Values)
             {
                 if (app.Hourly == null || app.Hourly.Length != 24)

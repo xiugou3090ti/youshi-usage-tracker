@@ -25,7 +25,6 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush UpBadgeBrush = UiHelpers.BrushFromHex("#24361F");
     private static readonly SolidColorBrush DownBadgeBrush = UiHelpers.BrushFromHex("#38271F");
     private static readonly SolidColorBrush RemovedBrush = UiHelpers.BrushFromHex("#8A98AE");
-    private static readonly SolidColorBrush OtherBrush = UiHelpers.BrushFromHex("#5B6B82");
 
     private readonly UsageStore _store;
     private TrackerService? _tracker;
@@ -215,6 +214,13 @@ public partial class MainWindow : Window
             StatusDetail.Text = "锁屏或会话断开期间不会计时";
             PauseButton.Content = "暂停记录";
         }
+        else if (!_tracker.IsDisplayOn)
+        {
+            StatusDot.Fill = MutedBrush;
+            StatusTitle.Text = "屏幕已关闭";
+            StatusDetail.Text = "熄屏期间不计入亮屏时长或应用时长";
+            PauseButton.Content = "暂停记录";
+        }
         else
         {
             StatusDot.Fill = AccentBrush;
@@ -380,21 +386,41 @@ public partial class MainWindow : Window
             .ToList();
     }
 
-    private double SumPeriodRun(DateTime start, DateTime endExclusive, DateTime today)
+    /// <summary>
+    /// Adds the independently sampled display-on seconds. This is intentionally NOT a sum of
+    /// app.RunSeconds: several tracked apps can be visible on the same lit screen at once.
+    /// </summary>
+    private double SumPeriodScreenOn(DateTime start, DateTime endExclusive, DateTime today)
     {
         double total = 0;
         for (DateTime date = start; date < endExclusive && date <= today; date = date.AddDays(1))
         {
             DayUsage? day = _store.FindDay(date);
-            if (day != null) total += Math.Max(0, day.TotalRunSeconds);
+            if (day?.ScreenOnSeconds is double seconds && seconds > 0) total += seconds;
         }
         return total;
     }
 
-    private static bool TryGetAppUsage(DayUsage? day, string id, out AppDayUsage? usage)
+    private double[] SumPeriodScreenOnHourly(DateTime start, DateTime endExclusive, DateTime today)
     {
-        if (day != null && day.Apps.TryGetValue(id, out usage)) return true;
-        usage = null;
+        var hourly = new double[24];
+        for (DateTime date = start; date < endExclusive && date <= today; date = date.AddDays(1))
+        {
+            DayUsage? day = _store.FindDay(date);
+            if (day?.ScreenOnHourly == null) continue;
+            for (int h = 0; h < 24 && h < day.ScreenOnHourly.Length; h++)
+                if (day.ScreenOnSeconds.HasValue && day.ScreenOnHourly[h] > 0)
+                    hourly[h] += day.ScreenOnHourly[h];
+        }
+        return hourly;
+    }
+
+    private bool HasPeriodScreenOnHistory(DateTime start, DateTime endExclusive, DateTime today)
+    {
+        for (DateTime date = start; date < endExclusive && date <= today; date = date.AddDays(1))
+        {
+            if (_store.FindDay(date)?.ScreenOnSeconds.HasValue == true) return true;
+        }
         return false;
     }
 
@@ -436,9 +462,9 @@ public partial class MainWindow : Window
         };
         PageSubtitle.Text = _periodType switch
         {
-            PeriodType.Day => "清楚每一段时间的去向，只记录你选择的应用。",
-            PeriodType.Week => "以周为单位回看：每天运行了多久，时间都去了哪里。",
-            _ => "以月为单位回看：每天运行了多久，时间都去了哪里。",
+            PeriodType.Day => "亮屏总时长独立计时，同时看清每一款应用各自运行了多久。",
+            PeriodType.Week => "以周为单位回看亮屏时长，也看清每款应用各自的运行时间。",
+            _ => "以月为单位回看亮屏时长，也看清每款应用各自的运行时间。",
         };
 
         PeriodRangeLabel.Text = Formatting.PeriodRangeText(_periodType, range.Start, today);
@@ -459,8 +485,9 @@ public partial class MainWindow : Window
         TodayButton.IsEnabled = !current;
 
         List<AppAggregate> aggregates = AggregatePeriod(range, today);
-        double total = aggregates.Sum(a => a.RunSeconds);
-        double foregroundTotal = aggregates.Sum(a => a.ForegroundSeconds);
+        // Headline total comes exclusively from independent display-power samples.
+        double screenTotal = SumPeriodScreenOn(range.Start, range.EndExclusive, today);
+        bool hasScreenHistory = HasPeriodScreenOnHistory(range.Start, range.EndExclusive, today);
         // For the still-running day/week/month, compare against the same elapsed share of the
         // previous period instead of its full length. Otherwise every early-week or early-month
         // view would look like a large drop simply because the current period is incomplete.
@@ -470,10 +497,10 @@ public partial class MainWindow : Window
             DateTime sameStageEnd = range.PreviousStart.AddDays(range.EffectiveDayCount);
             if (sameStageEnd < comparisonEnd) comparisonEnd = sameStageEnd;
         }
-        double previousTotal = SumPeriodRun(range.PreviousStart, comparisonEnd, today);
+        double previousTotal = SumPeriodScreenOn(range.PreviousStart, comparisonEnd, today);
 
         // Comparison with the previous period.
-        if (total < 1 && previousTotal < 1)
+        if (screenTotal < 1 && previousTotal < 1)
         {
             CompareText.Text = "较上一周期 · 暂无对比";
             CompareText.Foreground = SecondaryBrush;
@@ -487,7 +514,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            double delta = (total - previousTotal) / previousTotal * 100.0;
+            double delta = (screenTotal - previousTotal) / previousTotal * 100.0;
             if (Math.Abs(delta) < 0.05)
             {
                 CompareText.Text = "较上一周期 · 基本持平";
@@ -508,25 +535,36 @@ public partial class MainWindow : Window
             }
         }
 
-        HeroTotalText.Text = total > 0 ? Formatting.FormatStat(total) : "0 分钟";
-        HeroSubText.Text = "前台活跃 " + (foregroundTotal > 0 ? Formatting.FormatStat(foregroundTotal) : "0 秒");
+        HeroTotalText.Text = screenTotal > 0
+            ? Formatting.FormatStat(screenTotal)
+            : (!hasScreenHistory && aggregates.Count > 0 ? "—" : "0 分钟");
+        bool legacyWithoutScreenData = !hasScreenHistory && aggregates.Count > 0;
+        HeroSubText.Text = screenTotal > 0
+            ? "屏幕点亮才计时 · 与打开的应用数量无关"
+            : legacyWithoutScreenData
+                ? "旧版记录不含亮屏时长，升级后开始累计"
+                : _tracker?.IsPaused == true
+                    ? "亮屏计时已暂停，点右上角可继续"
+                    : _tracker != null && !_tracker.IsDisplayOn
+                        ? "屏幕已关闭，亮屏后继续计时"
+                        : "屏幕点亮后自动累计 · 与打开的应用数量无关";
         HeroAppCountText.Text = aggregates.Count > 0 ? $"{aggregates.Count} 款应用有记录" : "还没有应用记录";
 
         ChartTitleText.Text = _periodType switch
         {
-            PeriodType.Day => current ? "今日 · 分时趋势" : "当日 · 分时趋势",
-            PeriodType.Week => current ? "本周 · 每日趋势" : "当周 · 每日趋势",
-            _ => current ? "本月 · 每日趋势" : "当月 · 每日趋势",
+            PeriodType.Day => current ? "今日 · 亮屏分布" : "当日 · 亮屏分布",
+            PeriodType.Week => current ? "本周 · 每日亮屏" : "当周 · 每日亮屏",
+            _ => current ? "本月 · 每日亮屏" : "当月 · 每日亮屏",
         };
 
-        List<AppAggregate> top = aggregates.Take(5).ToList();
-        List<AppAggregate> rest = aggregates.Skip(5).ToList();
-        UpdateLegend(aggregates);
-        OverviewChart.SetData(BuildTrendBuckets(range, top, rest, today));
+        UpdateLegend();
+        OverviewChart.SetData(BuildTrendBuckets(range, today));
 
-        // Game vs daily split.
-        double gameSeconds = aggregates.Where(a => a.App?.Category == AppCategory.Game).Sum(a => a.RunSeconds);
-        double dailySeconds = Math.Max(0, total - gameSeconds);
+        // Category breakdown uses foreground-active time: only one app can own the foreground
+        // at a time, unlike visible-window RunSeconds which may overlap across several apps.
+        double gameSeconds = aggregates.Where(a => a.App?.Category == AppCategory.Game).Sum(a => a.ForegroundSeconds);
+        double dailySeconds = aggregates.Where(a => a.App?.Category != AppCategory.Game).Sum(a => a.ForegroundSeconds);
+        double foregroundActiveTotal = gameSeconds + dailySeconds;
         CategoryDonut.SetSlices(new[]
         {
             new DonutSlice(gameSeconds, AccentBrush),
@@ -534,48 +572,53 @@ public partial class MainWindow : Window
         });
         GameDonutText.Text = Formatting.FormatCompact(gameSeconds);
         DailyDonutText.Text = Formatting.FormatCompact(dailySeconds);
-        if (total <= 0)
+        if (foregroundActiveTotal <= 0)
         {
             DonutCenterValue.Text = "—";
             DonutCenterLabel.Text = "暂无记录";
-            DonutNote.Text = "开始记录后显示分类占比";
+            DonutNote.Text = aggregates.Count > 0 ? "暂无可归属的前台活跃记录" : "开始记录后显示分类占比";
         }
         else
         {
-            double gamePct = gameSeconds / total * 100.0;
-            double dailyPct = dailySeconds / total * 100.0;
+            double gamePct = gameSeconds / foregroundActiveTotal * 100.0;
+            double dailyPct = dailySeconds / foregroundActiveTotal * 100.0;
             DonutCenterValue.Text = $"{Math.Round(gamePct):0}%";
             DonutCenterLabel.Text = "游戏占比";
             DonutNote.Text = gameSeconds <= 0
-                ? "当前记录全部来自日用软件"
+                ? "前台活跃全部来自日用软件"
                 : dailySeconds <= 0
-                    ? "当前记录全部来自游戏"
+                    ? "前台活跃全部来自游戏"
                     : $"游戏 {gamePct:0}% · 日用 {dailyPct:0}%";
         }
 
-        UpdateChampion(aggregates, total, range);
-        UpdateRanking(aggregates, total, range);
-        UpdateInsights(aggregates, total, range, current, today);
+        UpdateChampion(aggregates, screenTotal, hasScreenHistory, range);
+        UpdateRanking(aggregates, screenTotal, range);
+        UpdateInsights(aggregates, screenTotal, hasScreenHistory, range, current, today);
     }
 
-    private List<TrendBucket> BuildTrendBuckets(PeriodRange range, List<AppAggregate> top, List<AppAggregate> rest, DateTime today)
+    private List<TrendBucket> BuildTrendBuckets(PeriodRange range, DateTime today)
     {
         var buckets = new List<TrendBucket>();
 
         if (_periodType == PeriodType.Day)
         {
+            DayUsage? day = _store.FindDay(range.Start);
             for (int hour = 0; hour < 24; hour++)
             {
                 var segments = new List<TrendSegment>();
-                double other = 0;
-                foreach (AppAggregate app in top)
+                double seconds = day?.ScreenOnSeconds.HasValue == true
+                                 && day.ScreenOnHourly != null && hour < day.ScreenOnHourly.Length
+                    ? Math.Max(0, day.ScreenOnHourly[hour])
+                    : 0;
+                if (seconds > 1e-9)
                 {
-                    double hours = app.Hourly[hour] / 3600.0;
-                    if (hours > 1e-9)
-                        segments.Add(new TrendSegment { Name = app.Name, Hours = hours, Brush = UiHelpers.BrushFromHex(app.Color) });
+                    segments.Add(new TrendSegment
+                    {
+                        Name = "亮屏",
+                        Hours = seconds / 3600.0,
+                        Brush = AccentBrush,
+                    });
                 }
-                foreach (AppAggregate app in rest) other += app.Hourly[hour] / 3600.0;
-                if (other > 1e-9) segments.Add(new TrendSegment { Name = "其他", Hours = other, Brush = OtherBrush });
                 buckets.Add(new TrendBucket
                 {
                     AxisLabel = hour % 2 == 0 ? hour.ToString("00") : "",
@@ -591,25 +634,16 @@ public partial class MainWindow : Window
             if (range.IsCurrentPeriod && date > today) break;
             DayUsage? day = _store.FindDay(date);
             var segments = new List<TrendSegment>();
-            double other = 0;
-
-            foreach (AppAggregate app in top)
+            double seconds = day?.ScreenOnSeconds is double value ? Math.Max(0, value) : 0;
+            if (seconds > 1e-9)
             {
-                if (TryGetAppUsage(day, app.Id, out AppDayUsage? usage) && usage != null && usage.RunSeconds > 1e-6)
+                segments.Add(new TrendSegment
                 {
-                    segments.Add(new TrendSegment
-                    {
-                        Name = app.Name,
-                        Hours = usage.RunSeconds / 3600.0,
-                        Brush = UiHelpers.BrushFromHex(app.Color),
-                    });
-                }
+                    Name = "亮屏",
+                    Hours = seconds / 3600.0,
+                    Brush = AccentBrush,
+                });
             }
-            foreach (AppAggregate app in rest)
-            {
-                if (TryGetAppUsage(day, app.Id, out AppDayUsage? usage) && usage != null) other += usage.RunSeconds / 3600.0;
-            }
-            if (other > 1e-9) segments.Add(new TrendSegment { Name = "其他", Hours = other, Brush = OtherBrush });
 
             string weekdayShort = "周" + "日一二三四五六"[(int)date.DayOfWeek];
             string title = $"{date:M月d日} · {Formatting.Weekday(date)}" + (date.Date == today.Date ? " · 今天" : "");
@@ -636,24 +670,10 @@ public partial class MainWindow : Window
         return buckets;
     }
 
-    private void UpdateLegend(List<AppAggregate> aggregates)
+    private void UpdateLegend()
     {
         LegendPanel.Children.Clear();
-        if (aggregates.Count == 0)
-        {
-            LegendPanel.Children.Add(new TextBlock
-            {
-                Text = "暂无应用图例",
-                FontSize = 10.5,
-                Foreground = MutedBrush,
-                Margin = new Thickness(0, 1, 0, 0),
-            });
-            return;
-        }
-
-        foreach (AppAggregate app in aggregates.Take(5))
-            LegendPanel.Children.Add(CreateLegendItem(app.Name, UiHelpers.BrushFromHex(app.Color)));
-        if (aggregates.Count > 5) LegendPanel.Children.Add(CreateLegendItem("其他", OtherBrush));
+        LegendPanel.Children.Add(CreateLegendItem("亮屏时长", AccentBrush));
     }
 
     private static StackPanel CreateLegendItem(string name, Brush brush)
@@ -684,7 +704,7 @@ public partial class MainWindow : Window
         return panel;
     }
 
-    private void UpdateChampion(List<AppAggregate> aggregates, double total, PeriodRange range)
+    private void UpdateChampion(List<AppAggregate> aggregates, double screenTotal, bool hasScreenHistory, PeriodRange range)
     {
         ChampionPeriodTag.Text = PeriodShortLabel(_periodType, range);
         if (aggregates.Count == 0)
@@ -706,7 +726,9 @@ public partial class MainWindow : Window
         }
 
         AppAggregate top = aggregates[0];
-        _championShare = total > 0 ? Math.Min(1, Math.Max(0, top.RunSeconds / total)) : 0;
+        // A single app cannot run longer than the screen is lit. Use that independent total as
+        // the denominator instead of adding all apps together.
+        _championShare = screenTotal > 0 ? Math.Min(1, Math.Max(0, top.RunSeconds / screenTotal)) : 0;
         ChampionName.Text = top.Name;
         ChampionSub.Text = (top.App == null ? "已移除的应用" : top.App.CategoryLabel) + $" · 有记录 {top.ActiveDays} 天";
         ChampionInitial.Text = UiHelpers.Initial(top.Name);
@@ -733,7 +755,9 @@ public partial class MainWindow : Window
             ChampionCategoryBadge.Background = UiHelpers.TintBrush("#63D7E6", 28);
         }
 
-        ChampionShareText.Text = $"占本期 {_championShare * 100:0.0}%";
+        ChampionShareText.Text = screenTotal > 0
+            ? $"占亮屏 {_championShare * 100:0.0}%"
+            : hasScreenHistory ? "占亮屏 0.0%" : "暂无亮屏数据";
         ChampionShareBar.Background = UiHelpers.BrushFromHex(top.Color);
         UpdateChampionShareWidth();
     }
@@ -745,7 +769,7 @@ public partial class MainWindow : Window
         ChampionShareBar.Width = _championShare > 0 ? Math.Max(3, Math.Min(width, width * _championShare)) : 0;
     }
 
-    private void UpdateRanking(List<AppAggregate> aggregates, double total, PeriodRange range)
+    private void UpdateRanking(List<AppAggregate> aggregates, double screenTotal, PeriodRange range)
     {
         RankingCaption.Text = "按运行时长 · " + PeriodShortLabel(_periodType, range);
         RankingCountText.Text = $"{aggregates.Count} 款";
@@ -755,7 +779,9 @@ public partial class MainWindow : Window
         for (int i = 0; i < aggregates.Count; i++)
         {
             AppAggregate app = aggregates[i];
-            double share = total > 0 ? Math.Max(0, Math.Min(1, app.RunSeconds / total)) : 0;
+            // Shares describe how much of the period's screen-on time this app was running.
+            // Different apps can overlap, so shares are deliberately not normalised to 100%.
+            double share = screenTotal > 0 ? Math.Max(0, Math.Min(1, app.RunSeconds / screenTotal)) : 0;
             bool removed = app.App == null;
             SolidColorBrush accent = UiHelpers.BrushFromHex(app.Color, "#8A98AE");
             SolidColorBrush categoryBrush = removed
@@ -781,8 +807,8 @@ public partial class MainWindow : Window
                 Name = app.Name,
                 TimeText = Formatting.FormatCompact(app.RunSeconds),
                 SubText = "前台活跃 " + Formatting.FormatCompact(app.ForegroundSeconds),
-                ShareText = $"占比 {share * 100:0.0}%",
-                BarWidth = Math.Max(4, Math.Min(70, 70 * share)),
+                ShareText = screenTotal > 0 ? $"占亮屏 {share * 100:0.0}%" : "暂无亮屏数据",
+                BarWidth = share > 0 ? Math.Max(4, Math.Min(70, 70 * share)) : 0,
                 CategoryLabel = removed ? "已移除" : app.App!.CategoryLabel,
                 AccentBrush = accent,
                 CategoryBrush = categoryBrush,
@@ -795,33 +821,44 @@ public partial class MainWindow : Window
         RankingList.ItemsSource = rows;
     }
 
-    private void UpdateInsights(List<AppAggregate> aggregates, double total, PeriodRange range, bool current, DateTime today)
+    private void UpdateInsights(List<AppAggregate> aggregates, double screenTotal, bool hasScreenHistory, PeriodRange range, bool current, DateTime today)
     {
-        if (total <= 0)
+        if (screenTotal > 0)
         {
-            Insight1Value.Text = "暂无记录";
-            Insight1Note.Text = "有使用数据后自动生成";
-            Insight2Value.Text = "0 分钟";
-            Insight3Value.Text = "0 款";
-            Insight3Note.Text = "只统计已启用的应用";
-        }
-        else
-        {
-            double[] hourly = new double[24];
-            foreach (AppAggregate app in aggregates)
-                for (int h = 0; h < 24; h++) hourly[h] += app.Hourly[h];
+            double[] hourly = SumPeriodScreenOnHourly(range.Start, range.EndExclusive, today);
             int bestHour = 0;
             for (int h = 1; h < 24; h++)
                 if (hourly[h] > hourly[bestHour]) bestHour = h;
-            Insight1Value.Text = $"{bestHour:00}:00 – {bestHour + 1:00}:00";
-            Insight1Note.Text = $"该时段共 {Formatting.FormatCompact(hourly[bestHour])}";
+            if (hourly[bestHour] > 1e-9)
+            {
+                Insight1Value.Text = $"{bestHour:00}:00 – {bestHour + 1:00}:00";
+                Insight1Note.Text = $"该时段亮屏 {Formatting.FormatCompact(hourly[bestHour])}";
+            }
+            else
+            {
+                Insight1Value.Text = "暂无记录";
+                Insight1Note.Text = "亮屏分时数据积累后自动生成";
+            }
+            Insight2Value.Text = Formatting.FormatStat(screenTotal / Math.Max(1, range.EffectiveDayCount));
+        }
+        else
+        {
+            Insight1Value.Text = "暂无记录";
+            Insight1Note.Text = "亮屏数据积累后自动生成";
+            Insight2Value.Text = !hasScreenHistory && aggregates.Count > 0 ? "暂无记录" : "0 分钟";
+        }
 
-            Insight2Value.Text = Formatting.FormatStat(total / Math.Max(1, range.EffectiveDayCount));
-
+        if (aggregates.Count > 0)
+        {
             int gameCount = aggregates.Count(a => a.App?.Category == AppCategory.Game);
             int dailyCount = aggregates.Count - gameCount;
             Insight3Value.Text = $"{aggregates.Count} 款";
             Insight3Note.Text = $"{gameCount} 款游戏 · {dailyCount} 款日用";
+        }
+        else
+        {
+            Insight3Value.Text = "0 款";
+            Insight3Note.Text = "只统计已启用的应用";
         }
 
         int effectiveDays = Math.Max(1, range.EffectiveDayCount);

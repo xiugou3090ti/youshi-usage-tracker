@@ -241,7 +241,7 @@ public sealed class TrendChart : FrameworkElement
                 rows.Add((s.Brush, s.Name, Formatting.FormatCompact(s.Hours * 3600)));
         }
 
-        string title = string.IsNullOrEmpty(bucket.TooltipTitle) ? "运行时长" : bucket.TooltipTitle;
+        string title = string.IsNullOrEmpty(bucket.TooltipTitle) ? "亮屏时长" : bucket.TooltipTitle;
         string totalText = "共 " + Formatting.FormatCompact(bucket.TotalHours * 3600);
         FormattedText titleText = MakeText(title, 12.5, TextBrush, Bold, 250);
         FormattedText totalTextFormatted = MakeText(totalText, 11.5, SubLightBrush, Regular);

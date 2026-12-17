@@ -190,7 +190,7 @@
                                     <Grid>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Border Width="5" Height="14" CornerRadius="2.5" Background="{StaticResource AccentBrush}" Margin="0,0,8,0"/>
-                                            <TextBlock Text="总运行时长" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="总亮屏时长" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                         <Border x:Name="CompareBadge" HorizontalAlignment="Right" CornerRadius="10" Padding="9,4" Background="{StaticResource NeutralTintBrush}">
                                             <TextBlock x:Name="CompareText" Text="较上一周期" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
@@ -198,12 +198,12 @@
                                     </Grid>
                                     <TextBlock x:Name="HeroTotalText" Text="0 分钟" FontSize="42" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Microsoft YaHei UI" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4,0,0"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                        <TextBlock x:Name="HeroSubText" Text="前台活跃 0 秒" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                        <TextBlock x:Name="HeroSubText" Text="屏幕点亮后自动累计 · 与打开的应用数量无关" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
                                         <Border Width="1" Height="11" Background="#2B3C4F" Margin="10,0" VerticalAlignment="Center"/>
                                         <TextBlock x:Name="HeroAppCountText" Text="还没有应用记录" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
                                     </StackPanel>
                                     <Grid Margin="0,12,0,0">
-                                        <TextBlock x:Name="ChartTitleText" Text="今日 · 分时趋势" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                                         <TextBlock x:Name="ChartTitleText" Text="今日 · 亮屏分布" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
                                         <TextBlock Text="悬停柱状图查看明细" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                     </Grid>
                                     <WrapPanel x:Name="LegendPanel" Margin="0,8,0,0" Height="17"/>
@@ -235,7 +235,7 @@
                                         </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
                                             <TextBlock Text="游戏与日用" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="按运行时长占比" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,9"/>
+                                                <TextBlock Text="按前台活跃时长占比" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,9"/>
                                             <Grid Margin="0,0,0,6">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Border Width="8" Height="8" CornerRadius="4" Background="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
@@ -390,8 +390,8 @@
                                     <Border BorderBrush="{StaticResource SoftBorderBrush}" BorderThickness="0,1,0,0" Padding="0,11">
                                         <Grid>
                                             <StackPanel>
-                                                <TextBlock x:Name="Insight1Title" Text="最活跃时段" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"/>
-                                                <TextBlock x:Name="Insight1Note" Text="有使用数据后自动生成" FontSize="10" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,0"/>
+                                                <TextBlock x:Name="Insight1Title" Text="亮屏最活跃时段" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                <TextBlock x:Name="Insight1Note" Text="亮屏数据积累后自动生成" FontSize="10" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <TextBlock x:Name="Insight1Value" Text="暂无记录" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                                         </Grid>
@@ -399,7 +399,7 @@
                                     <Border BorderBrush="{StaticResource SoftBorderBrush}" BorderThickness="0,1,0,0" Padding="0,11">
                                         <Grid>
                                             <StackPanel>
-                                                <TextBlock Text="日均时长" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                                <TextBlock Text="日均亮屏时长" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"/>
                                                 <TextBlock x:Name="Insight2Note" Text="按自然日计算" FontSize="10" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,0"/>
                                             </StackPanel>
                                             <TextBlock x:Name="Insight2Value" Text="0 分钟" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -416,7 +416,7 @@
                                     </Border>
 
                                     <Border Background="#101B26" CornerRadius="10" Padding="11,9" Margin="0,3,0,0">
-                                        <TextBlock Text="只统计已启用的应用；系统窗口、锁屏和睡眠时段不计入。" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="总亮屏时长只按屏幕点亮时间累计，不叠加应用时长；应用仅在已启用且亮屏时计时，熄屏、锁屏和睡眠均不计入。" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap"/>
                                     </Border>
                                 </StackPanel>
                             </Border>

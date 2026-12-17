@@ -30,6 +30,9 @@ public static class WindowSampler
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetWindowTextLengthW(IntPtr hWnd);
 
@@ -98,7 +101,10 @@ public static class WindowSampler
             snapshot.VisibleExePaths.TryAdd(exe, path);
         }
 
-        if (foregroundHwnd != IntPtr.Zero)
+        // A minimized window can remain the OS foreground handle in some desktop sessions.
+        // It still owns a visible top-level window (so it keeps running time), but it is not
+        // the user's active foreground window and must not receive foreground time.
+        if (foregroundHwnd != IntPtr.Zero && IsWindowVisible(foregroundHwnd) && !IsIconic(foregroundHwnd))
         {
             GetWindowThreadProcessId(foregroundHwnd, out uint fgPid);
             if (fgPid != 0)
