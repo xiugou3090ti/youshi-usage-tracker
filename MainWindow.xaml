@@ -235,7 +235,7 @@
                                         </Grid>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
                                             <TextBlock Text="游戏与日用" FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="按前台活跃时长占比" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,9"/>
+                                                <TextBlock Text="按运行时长占比" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,2,0,9"/>
                                             <Grid Margin="0,0,0,6">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Border Width="8" Height="8" CornerRadius="4" Background="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>

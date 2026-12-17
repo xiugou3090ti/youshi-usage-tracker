@@ -560,11 +560,13 @@ public partial class MainWindow : Window
         UpdateLegend();
         OverviewChart.SetData(BuildTrendBuckets(range, today));
 
-        // Category breakdown uses foreground-active time: only one app can own the foreground
-        // at a time, unlike visible-window RunSeconds which may overlap across several apps.
-        double gameSeconds = aggregates.Where(a => a.App?.Category == AppCategory.Game).Sum(a => a.ForegroundSeconds);
-        double dailySeconds = aggregates.Where(a => a.App?.Category != AppCategory.Game).Sum(a => a.ForegroundSeconds);
-        double foregroundActiveTotal = gameSeconds + dailySeconds;
+        // Shares use the original v1 style: each app's run time divided by the period's total
+        // recorded run time. Unlike screen-on time, these shares form a 100% breakdown even when
+        // several apps are running on the same lit screen. Bright-screen totals and trends stay
+        // independent of app durations.
+        double totalRunSeconds = aggregates.Sum(a => a.RunSeconds);
+        double gameSeconds = aggregates.Where(a => a.App?.Category == AppCategory.Game).Sum(a => a.RunSeconds);
+        double dailySeconds = Math.Max(0, totalRunSeconds - gameSeconds);
         CategoryDonut.SetSlices(new[]
         {
             new DonutSlice(gameSeconds, AccentBrush),
@@ -572,27 +574,27 @@ public partial class MainWindow : Window
         });
         GameDonutText.Text = Formatting.FormatCompact(gameSeconds);
         DailyDonutText.Text = Formatting.FormatCompact(dailySeconds);
-        if (foregroundActiveTotal <= 0)
+        if (totalRunSeconds <= 0)
         {
             DonutCenterValue.Text = "—";
             DonutCenterLabel.Text = "暂无记录";
-            DonutNote.Text = aggregates.Count > 0 ? "暂无可归属的前台活跃记录" : "开始记录后显示分类占比";
+            DonutNote.Text = "开始记录后显示分类占比";
         }
         else
         {
-            double gamePct = gameSeconds / foregroundActiveTotal * 100.0;
-            double dailyPct = dailySeconds / foregroundActiveTotal * 100.0;
+            double gamePct = gameSeconds / totalRunSeconds * 100.0;
+            double dailyPct = dailySeconds / totalRunSeconds * 100.0;
             DonutCenterValue.Text = $"{Math.Round(gamePct):0}%";
             DonutCenterLabel.Text = "游戏占比";
             DonutNote.Text = gameSeconds <= 0
-                ? "前台活跃全部来自日用软件"
+                ? "当前记录全部来自日用软件"
                 : dailySeconds <= 0
-                    ? "前台活跃全部来自游戏"
+                    ? "当前记录全部来自游戏"
                     : $"游戏 {gamePct:0}% · 日用 {dailyPct:0}%";
         }
 
-        UpdateChampion(aggregates, screenTotal, hasScreenHistory, range);
-        UpdateRanking(aggregates, screenTotal, range);
+        UpdateChampion(aggregates, totalRunSeconds, range);
+        UpdateRanking(aggregates, totalRunSeconds, range);
         UpdateInsights(aggregates, screenTotal, hasScreenHistory, range, current, today);
     }
 
@@ -704,7 +706,7 @@ public partial class MainWindow : Window
         return panel;
     }
 
-    private void UpdateChampion(List<AppAggregate> aggregates, double screenTotal, bool hasScreenHistory, PeriodRange range)
+    private void UpdateChampion(List<AppAggregate> aggregates, double totalRunSeconds, PeriodRange range)
     {
         ChampionPeriodTag.Text = PeriodShortLabel(_periodType, range);
         if (aggregates.Count == 0)
@@ -726,9 +728,9 @@ public partial class MainWindow : Window
         }
 
         AppAggregate top = aggregates[0];
-        // A single app cannot run longer than the screen is lit. Use that independent total as
-        // the denominator instead of adding all apps together.
-        _championShare = screenTotal > 0 ? Math.Min(1, Math.Max(0, top.RunSeconds / screenTotal)) : 0;
+        // Same share as the original version: the champion's run time as a percentage of the
+        // period's total recorded app run time. The independent screen-on total is not involved.
+        _championShare = totalRunSeconds > 0 ? Math.Min(1, Math.Max(0, top.RunSeconds / totalRunSeconds)) : 0;
         ChampionName.Text = top.Name;
         ChampionSub.Text = (top.App == null ? "已移除的应用" : top.App.CategoryLabel) + $" · 有记录 {top.ActiveDays} 天";
         ChampionInitial.Text = UiHelpers.Initial(top.Name);
@@ -755,9 +757,7 @@ public partial class MainWindow : Window
             ChampionCategoryBadge.Background = UiHelpers.TintBrush("#63D7E6", 28);
         }
 
-        ChampionShareText.Text = screenTotal > 0
-            ? $"占亮屏 {_championShare * 100:0.0}%"
-            : hasScreenHistory ? "占亮屏 0.0%" : "暂无亮屏数据";
+        ChampionShareText.Text = $"占本期 {_championShare * 100:0.0}%";
         ChampionShareBar.Background = UiHelpers.BrushFromHex(top.Color);
         UpdateChampionShareWidth();
     }
@@ -769,7 +769,7 @@ public partial class MainWindow : Window
         ChampionShareBar.Width = _championShare > 0 ? Math.Max(3, Math.Min(width, width * _championShare)) : 0;
     }
 
-    private void UpdateRanking(List<AppAggregate> aggregates, double screenTotal, PeriodRange range)
+    private void UpdateRanking(List<AppAggregate> aggregates, double totalRunSeconds, PeriodRange range)
     {
         RankingCaption.Text = "按运行时长 · " + PeriodShortLabel(_periodType, range);
         RankingCountText.Text = $"{aggregates.Count} 款";
@@ -779,9 +779,9 @@ public partial class MainWindow : Window
         for (int i = 0; i < aggregates.Count; i++)
         {
             AppAggregate app = aggregates[i];
-            // Shares describe how much of the period's screen-on time this app was running.
-            // Different apps can overlap, so shares are deliberately not normalised to 100%.
-            double share = screenTotal > 0 ? Math.Max(0, Math.Min(1, app.RunSeconds / screenTotal)) : 0;
+            // Original v1 share: this app's run time / all recorded apps' run time in the period.
+            // The denominator is deliberately total app run time, not the independent screen-on time.
+            double share = totalRunSeconds > 0 ? Math.Max(0, Math.Min(1, app.RunSeconds / totalRunSeconds)) : 0;
             bool removed = app.App == null;
             SolidColorBrush accent = UiHelpers.BrushFromHex(app.Color, "#8A98AE");
             SolidColorBrush categoryBrush = removed
@@ -807,7 +807,7 @@ public partial class MainWindow : Window
                 Name = app.Name,
                 TimeText = Formatting.FormatCompact(app.RunSeconds),
                 SubText = "前台活跃 " + Formatting.FormatCompact(app.ForegroundSeconds),
-                ShareText = screenTotal > 0 ? $"占亮屏 {share * 100:0.0}%" : "暂无亮屏数据",
+                ShareText = $"占比 {share * 100:0.0}%",
                 BarWidth = share > 0 ? Math.Max(4, Math.Min(70, 70 * share)) : 0,
                 CategoryLabel = removed ? "已移除" : app.App!.CategoryLabel,
                 AccentBrush = accent,
