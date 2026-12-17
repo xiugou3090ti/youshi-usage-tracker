@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+dist/
+*.wpftmp.csproj
+*.user
+*.suo
+.vs/
+
+# Local application data and logs
+data/
+app.log
+*.log
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
