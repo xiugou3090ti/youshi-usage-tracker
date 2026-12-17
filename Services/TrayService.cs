@@ -14,6 +14,9 @@ public sealed class TrayService : IDisposable
     private readonly ToolStripMenuItem _exitItem;
     private readonly Icon _icon;
     private bool _disposed;
+    private bool _paused;
+    private bool _locked;
+    private bool _autoStart;
 
     public event Action? ShowRequested;
     public event Action? TogglePauseRequested;
@@ -37,16 +40,16 @@ public sealed class TrayService : IDisposable
             Padding = new Padding(4, 5, 4, 5),
         };
 
-        _openItem = new ToolStripMenuItem("打开游时") { Font = new Font(menu.Font, FontStyle.Bold), Padding = new Padding(4, 5, 4, 5) };
+        _openItem = new ToolStripMenuItem(Loc.T("打开游时")) { Font = new Font(menu.Font, FontStyle.Bold), Padding = new Padding(4, 5, 4, 5) };
         _openItem.Click += (_, _) => ShowRequested?.Invoke();
 
-        _pauseItem = new ToolStripMenuItem("暂停记录") { Padding = new Padding(4, 5, 4, 5) };
+        _pauseItem = new ToolStripMenuItem(Loc.T("暂停记录")) { Padding = new Padding(4, 5, 4, 5) };
         _pauseItem.Click += (_, _) => TogglePauseRequested?.Invoke();
 
-        _autoStartItem = new ToolStripMenuItem("开机自动启动") { Padding = new Padding(4, 5, 4, 5) };
+        _autoStartItem = new ToolStripMenuItem(Loc.T("开机自动启动")) { Padding = new Padding(4, 5, 4, 5) };
         _autoStartItem.Click += (_, _) => ToggleAutoStartRequested?.Invoke();
 
-        _exitItem = new ToolStripMenuItem("退出游时") { Padding = new Padding(4, 5, 4, 5) };
+        _exitItem = new ToolStripMenuItem(Loc.T("退出游时")) { Padding = new Padding(4, 5, 4, 5) };
         _exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
         menu.Items.Add(_openItem);
@@ -59,7 +62,7 @@ public sealed class TrayService : IDisposable
         _notifyIcon = new NotifyIcon
         {
             Icon = _icon,
-            Text = "游时 · 正在记录",
+            Text = Loc.T("游时 · 正在记录"),
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -72,9 +75,22 @@ public sealed class TrayService : IDisposable
     public void UpdateState(bool paused, bool locked, bool autoStart)
     {
         if (_disposed) return;
-        _pauseItem.Text = paused ? "继续记录" : "暂停记录";
-        _autoStartItem.Checked = autoStart;
-        _notifyIcon.Text = paused ? "游时 · 已暂停记录" : locked ? "游时 · 锁屏暂停" : "游时 · 正在记录";
+        _paused = paused;
+        _locked = locked;
+        _autoStart = autoStart;
+        ApplyLanguage();
+    }
+
+    /// <summary>Refresh every tray string in the active language, preserving current state.</summary>
+    public void ApplyLanguage()
+    {
+        if (_disposed) return;
+        _openItem.Text = Loc.T("打开游时");
+        _pauseItem.Text = _paused ? Loc.T("继续记录") : Loc.T("暂停记录");
+        _autoStartItem.Text = Loc.T("开机自动启动");
+        _autoStartItem.Checked = _autoStart;
+        _exitItem.Text = Loc.T("退出游时");
+        _notifyIcon.Text = _paused ? Loc.T("游时 · 已暂停记录") : _locked ? Loc.T("游时 · 锁屏暂停") : Loc.T("游时 · 正在记录");
     }
 
     public void ShowBalloon(string title, string text)

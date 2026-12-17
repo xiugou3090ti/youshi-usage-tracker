@@ -1,4 +1,4 @@
-# 游时 · 你的时间账本
+# 游时 · 你的时间账本 · YouShi
 
 一款只属于你自己的 Windows 本地应用使用时长统计器。它不统计系统应用，也不默认记录所有软件——只记录你明确选中的游戏和日用软件，让你清楚知道时间花在了哪里。
 
@@ -6,8 +6,11 @@
 
 > 预览图使用界面自检生成的演示数据，不是你电脑上的真实使用记录。
 
+<p align="center"><img src="docs/preview-en.png" width="85%" alt="YouShi — Today (English interface)"></p>
+
 ## 功能一览
 
+- **简体中文 / English 双语界面**：默认简体中文，可在设置中一键切换为 English。菜单、页面、图表、提示、对话框与应用内提示会即时切换，重启后仍记住选择；应用名称与历史数据保持原样。详见下方“界面语言 / Language”。
 - **按天、按周、按月查看**：日视图看今天的分时亮屏；周视图以周一为一周的开始；月视图展示整月每天。可以向前、向后翻看任意历史周期，也可一键回到今天。
 - **总亮屏时长是独立指标**：只看屏幕是否点亮，从亮屏状态单独计时，**不把任何应用的使用时长相加**。就算没有启用任何应用，亮屏时长也会照常累计；打开再多窗口也不会让它变大。
 - **应用时长各自独立**：每款已启用的应用单独累计自己的运行时长和前台活跃时长。应用排行展示的就是各自的值，而不是把它们相加成一个“总时长”。
@@ -38,8 +41,15 @@
 2. **按天统计 / 按周统计 / 按月统计**：切换时间维度，并显示对应周期的亮屏与应用统计。
 3. **应用管理**：选择哪些游戏和日用软件进入统计。
 4. 底部状态卡：记录状态、暂停状态、开机自启开关与关闭行为提示。
+5. **设置**：选择界面语言（简体中文 / English）。
 
 主界面右上角提供“暂停记录 / 继续记录”。周期栏右侧提供“上一周期 / 回到今天 / 下一周期”。
+
+## 界面语言 / Language
+
+**简体中文**：打开左侧栏“设置 → 显示语言”，选择“English”即可立即切换；选择“简体中文”切回中文。界面、应用内提示和托盘菜单会同步更新，选择保存在 `settings.json` 的 `Language` 字段中，重启后仍然生效。默认是简体中文，应用管理里扫描到的软件名称保持系统原名，不会因切换语言而改动，历史时长和应用列表也不会变化。
+
+**English**: Open **Settings → Display language** and choose **English** or **简体中文**. The main window, dialogs, status and notification messages, chart hints, and tray menu labels update immediately. Your choice is saved locally and restored on the next launch. Simplified Chinese is the default. App names found on your PC stay as they are, and switching never changes your app list or tracked history.
 
 ## 立即使用
 
@@ -87,7 +97,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `settings.json` | 已添加应用及路径、分类、启用状态、暂停状态等。 |
+| `settings.json` | 已添加应用及路径、分类、启用状态、暂停状态、界面语言偏好等。 |
 | `usage.json` | 每日独立亮屏汇总与 24 小时亮屏分桶、各应用当天的运行 / 前台秒数及分时运行记录。 |
 | `app.log` | 本地运行日志，只保存应用事件与错误信息，不包含你的文件内容。 |
 
@@ -129,6 +139,8 @@ dotnet publish .\YouShi.csproj -c Release -r win-x64 --self-contained true `
 | --- | --- |
 | `App.xaml(.cs)` | 入口：单实例、最小化启动、单实例唤醒、托盘与退出协调、数据目录。 |
 | `MainWindow.xaml(.cs)` | 深色主界面、导航、周期切换、亮屏总览与应用排行、应用管理、添加与移除对话框。 |
+| `Localization.cs` | 中英文语言状态、界面文本与格式化词典（默认简体中文，可即时切换并持久化）。 |
+| `UiTextRegistry.cs` | 保存 XAML 静态文案的两种语言版本，供运行时来回切换。 |
 | `Models.cs` | 应用设置、每日使用、独立亮屏字段、分时桶等数据模型与周期计算（`PeriodRange`、`Formatting`）。 |
 | `Services/UsageStore.cs` | 本地 JSON 持久化、亮屏数据兼容与清洗、按日分时数据、日志。 |
 | `Services/WindowSampler.cs` | 枚举可见顶层窗口并识别前台 exe。 |
@@ -143,7 +155,7 @@ dotnet publish .\YouShi.csproj -c Release -r win-x64 --self-contained true `
 | `Controls/TrendChart.cs` | 自绘亮屏柱状图与悬停明细浮层。 |
 | `Controls/DonutChart.cs` | 自绘游戏 / 日用运行时长占比环形图。 |
 | `Themes/Theme.xaml` | 色彩、控件样式与资源。 |
-| `docs/preview.png` | 演示数据下的真实窗口截图（由 Debug 界面自检生成）。 |
+| `docs/preview.png`、`docs/preview-en.png` | 演示数据下的中文 / English 真实窗口截图（由 Debug 界面自检生成）。 |
 
 ### 开发自测入口（仅 Debug 构建，命令行）
 
@@ -151,8 +163,9 @@ dotnet publish .\YouShi.csproj -c Release -r win-x64 --self-contained true `
 - `YouShi.exe --test-dir "D:\SomeDir"`：使用隔离数据目录，不注册开机自启、不写真实注册表启动项。
 - `YouShi.exe --data-dir "D:\SomeDir" --minimized`：静默启动到托盘。
 - `YouShi.exe --snapshots "D:\SomeDir\snaps"`：Debug 专用；在不启动采样器的条件下渲染多种界面状态并输出 PNG 与 `qa.txt`，用于视觉自检，不会改动正式数据目录。
+- `YouShi.exe --test-dir "D:\SomeDir" --language-tour "D:\SomeDir\lang"`：Debug 专用；先在设置页从中文切到 English，渲染整套 17 张英文界面，再切换回中文并检查界面、重启持久化、英文提示和保存失败回滚。只应配合 `--test-dir` 的一次性测试数据使用。
 
-隔离验证覆盖：基于 60 余天演示亮屏与应用数据的 17 张界面快照（今日、本周、本月、历史周期、空数据、应用管理、搜索、添加 / 移除对话框与暂停状态）；亮屏日 / 周 / 月累计、上期同阶段环比、按总运行时长归一化的排行与分类占比及“应用运行时长之和可以大于亮屏但不参与总览”的数值交叉校验；旧版无亮屏字段记录的兼容预览；零启用应用时仍独立累计亮屏；以及向真实程序注入显示器熄灭 / 点亮通知后，亮屏计时停止并恢复、盘上数值正确落盘的验证。原有周期 / 闰日边界、真实窗口前台 / 最小化 / 关闭计时、首次启动应用发现及自包含 Release 回归也会在发布前复跑。
+隔离验证覆盖：基于 60 余天演示亮屏与应用数据的中文、English 各 17 张界面快照（今日、本周、本月、历史周期、空数据、应用管理、搜索、添加 / 移除对话框与暂停状态）；语言即时切换往返、`settings.json` 持久化、重启保持 English、英文提示与保存失败后的回滚；亮屏日 / 周 / 月累计、上期同阶段环比、按总运行时长归一化的排行与分类占比及“应用运行时长之和可以大于亮屏但不参与总览”的数值交叉校验；旧版无亮屏字段记录的中英文兼容预览；零启用应用时仍独立累计亮屏；以及向真实程序注入显示器熄灭 / 点亮通知后，亮屏计时停止并恢复、盘上数值正确落盘的验证。原有周期 / 闰日边界、真实窗口前台 / 最小化 / 关闭计时、首次启动应用发现及自包含 Release 回归也会在发布前复跑。
 
 ## 已知边界
 
@@ -161,7 +174,8 @@ dotnet publish .\YouShi.csproj -c Release -r win-x64 --self-contained true `
 - 只统计带可见窗口的桌面应用，不统计纯后台服务、驱动、系统托盘常驻但无可见窗口的进程。
 - 亮屏状态来自 Windows 控制台显示器的电源通知，针对整块控制台显示状态（亮 / 熄灭），不提供多显示器逐屏计时；远程桌面、虚拟显示器或特殊驱动若不发送该通知，仍按“亮”处理。仅统计整机亮屏时间，不识别屏保或单纯无操作待机。
 - 应用由用户自行添加和启用；首次自动发现只是便利起点，公开源码不包含任何特定电脑的应用清单，也不会默认启用任何应用。
+- 语言切换覆盖游时自身的窗口、对话框、提示、图表和托盘菜单；应用名与程序路径来自你的电脑，按原名显示。当前仅内置简体中文与 English，其他语言或损坏的语言值会回退为简体中文。
 
 ---
 
-游时 v1.0.3 · 亮屏独立计时，应用各自统计，占比沿用旧版口径，时间只留在本机。
+游时 v1.0.4 · 简体中文 / English，亮屏独立计时，应用各自统计，占比沿用旧版口径，时间只留在本机。

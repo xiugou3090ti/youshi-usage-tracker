@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json.Serialization;
 
@@ -23,7 +24,7 @@ public sealed class TrackedApp
     public string Color { get; set; } = "#C8F36A";
 
     [JsonIgnore] public string ExeName => System.IO.Path.GetFileName(ExePath);
-    [JsonIgnore] public string CategoryLabel => Category == AppCategory.Game ? "游戏" : "日用";
+    [JsonIgnore] public string CategoryLabel => Category == AppCategory.Game ? Loc.T("游戏") : Loc.T("日用");
     [JsonIgnore] public bool FileExists => !string.IsNullOrWhiteSpace(ExePath) && System.IO.File.Exists(ExePath);
 }
 
@@ -33,6 +34,8 @@ public sealed class AppSettings
     public bool Paused { get; set; }
     public bool AutoStart { get; set; } = true;
     public List<TrackedApp> Apps { get; set; } = new();
+    /// <summary>UI language: "zh-CN" (default) or "en-US".</summary>
+    public string Language { get; set; } = Loc.Chinese;
 }
 
 public sealed class UsageDatabase
@@ -82,6 +85,12 @@ public static class Formatting
         long h = total / 3600;
         long m = (total % 3600) / 60;
         long s = total % 60;
+        if (Loc.IsEnglish)
+        {
+            if (h > 0) return m > 0 ? $"{h} h {m:00} min" : $"{h} h";
+            if (m > 0) return $"{m} min {s:00} s";
+            return $"{s} s";
+        }
         if (h > 0) return m > 0 ? $"{h} 小时 {m:00} 分" : $"{h} 小时";
         if (m > 0) return $"{m} 分 {s:00} 秒";
         return $"{s} 秒";
@@ -90,10 +99,15 @@ public static class Formatting
     public static string FormatCompact(double seconds)
     {
         long total = Math.Max(0, (long)Math.Floor(seconds));
-        if (total <= 0) return "0 分钟";
-        if (total < 60) return $"{total} 秒";
+        if (total <= 0) return Loc.T("0 分钟");
+        if (total < 60) return Loc.IsEnglish ? $"{total} s" : $"{total} 秒";
         long h = total / 3600;
         long m = (total % 3600) / 60;
+        if (Loc.IsEnglish)
+        {
+            if (h > 0) return m > 0 ? $"{h} h {m} min" : $"{h} h";
+            return $"{m} min";
+        }
         if (h > 0) return m > 0 ? $"{h} 小时 {m} 分" : $"{h} 小时";
         return $"{m} 分钟";
     }
@@ -101,10 +115,16 @@ public static class Formatting
     public static string FormatStat(double seconds)
     {
         long total = Math.Max(0, (long)Math.Floor(seconds));
-        if (total <= 0) return "0 分钟";
+        if (total <= 0) return Loc.T("0 分钟");
         long h = total / 3600;
         long m = (total % 3600) / 60;
         long s = total % 60;
+        if (Loc.IsEnglish)
+        {
+            if (h > 0) return m > 0 ? $"{h} h {m:00} min" : $"{h} h";
+            if (m > 0) return s > 0 ? $"{m} min {s:00} s" : $"{m} min";
+            return $"{s} s";
+        }
         if (h > 0) return m > 0 ? $"{h} 小时 {m:00} 分" : $"{h} 小时";
         if (m > 0) return s > 0 ? $"{m} 分 {s:00} 秒" : $"{m} 分钟";
         return $"{s} 秒";
@@ -125,14 +145,21 @@ public static class Formatting
     public static string FormatAxisHours(double hours)
     {
         if (hours <= 0) return "0";
-        if (hours < 1) return $"{Math.Round(hours * 60):0}分";
+        if (hours < 1) return Loc.IsEnglish ? $"{Math.Round(hours * 60):0}m" : $"{Math.Round(hours * 60):0}分";
         return Math.Abs(hours - Math.Round(hours)) < 0.001 ? $"{hours:0}h" : $"{hours:0.#}h";
     }
 
-    public static string Weekday(DateTime date) => "星期" + "日一二三四五六"[(int)date.DayOfWeek];
+    public static string Weekday(DateTime date)
+        => Loc.IsEnglish ? date.ToString("dddd", Loc.Culture) : "星期" + "日一二三四五六"[(int)date.DayOfWeek];
 
     public static string PeriodRangeText(PeriodType type, DateTime start, DateTime today)
     {
+        if (Loc.IsEnglish)
+        {
+            if (type == PeriodType.Month) return start.ToString("MMMM yyyy", Loc.Culture);
+            if (type == PeriodType.Week) return $"{start.ToString("MMM d", Loc.Culture)} – {start.AddDays(6).ToString("MMM d", Loc.Culture)}";
+            return start.ToString("dddd, MMMM d, yyyy", Loc.Culture);
+        }
         if (type == PeriodType.Month) return $"{start:yyyy年M月}";
         if (type == PeriodType.Week) return $"{start:M月d日} – {start.AddDays(6):M月d日}";
         return $"{start:yyyy年M月d日} · {Weekday(start)}";

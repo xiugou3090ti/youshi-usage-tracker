@@ -19,6 +19,116 @@ namespace YouShi;
 /// </summary>
 public partial class MainWindow
 {
+    internal async Task RunLanguageTourAsync(string snapshotDir)
+    {
+        string? previousDirectory = Environment.CurrentDirectory;
+        try
+        {
+            Directory.CreateDirectory(snapshotDir);
+            _snapshotDirectory = snapshotDir;
+            File.WriteAllText(Path.Combine(snapshotDir, "qa.txt"), "游时 · 语言即时切换自检" + Environment.NewLine);
+
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = -20000;
+            Top = 0;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            Show();
+            await SettleAsync();
+
+            Note("initial", $"language={Loc.Current} saved={_store.Settings.Language} title='{Title}' zh={LanguageZhOption.IsChecked} en={LanguageEnOption.IsChecked}");
+            _view = "settings";
+            _anchor = DateTime.Today;
+            _lastToday = DateTime.Today;
+            NavSettings.IsChecked = true;
+            MainScroll.ScrollToTop();
+            ShowView();
+            await SettleAsync();
+            await CaptureAsync(snapshotDir, "l10n-01-settings-zh");
+
+            // Drive the same Click route as a pointer click on the language card.
+            LanguageEnOption.IsChecked = true;
+            LanguageEnOption.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await SettleAsync();
+            Note("switched", $"language={Loc.Current} saved={_store.Settings.Language} title='{Title}' page='{PageTitle.Text}' zh={LanguageZhOption.IsChecked} en={LanguageEnOption.IsChecked}");
+            await CaptureAsync(snapshotDir, "l10n-02-settings-en");
+
+            // Now render every page from the running, already-open window after the live switch.
+            string englishDir = Path.Combine(snapshotDir, "en");
+            _view = "overview";
+            _periodType = PeriodType.Day;
+            _anchor = DateTime.Today;
+            _lastToday = DateTime.Today;
+            NavDay.IsChecked = true;
+            MainScroll.ScrollToTop();
+            ShowView();
+            await SettleAsync();
+            await RunSnapshotTourAsync(englishDir);
+
+            _snapshotDirectory = snapshotDir;
+
+            // Exercise a localized operation toast in English, then restore the fixture value.
+            bool originalAutoStart = _store.Settings.AutoStart;
+            ApplyAutoStart(!originalAutoStart);
+            await SettleAsync();
+            Note("toast-en", $"text='{ToastText.Text}' visible={ToastBorder.Visibility == Visibility.Visible} autoStart={_store.Settings.AutoStart}");
+            await CaptureAsync(snapshotDir, "l10n-03-english-toast");
+            ApplyAutoStart(originalAutoStart);
+            await SettleAsync();
+
+            // Switch back with the same Click route and confirm every live surface returns to Chinese.
+            LanguageZhOption.IsChecked = true;
+            LanguageZhOption.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await SettleAsync();
+            var firstRow = RankingList.Items.OfType<RankingRow>().FirstOrDefault();
+            Note("returned-zh",
+                $"language={Loc.Current} saved={_store.Settings.Language} title='{Title}' page='{PageTitle.Text}' zh={LanguageZhOption.IsChecked} en={LanguageEnOption.IsChecked} " +
+                $"subtitle='{PageSubtitle.Text}' hero='{HeroTotalText.Text}' heroSub='{HeroSubText.Text}' count='{HeroAppCountText.Text}' donutLabel='{DonutCenterLabel.Text}' " +
+                $"champion='{ChampionName.Text}' rankingCaption='{RankingCaption.Text}' firstRowSub='{firstRow?.SubText}' firstRowShare='{firstRow?.ShareText}' " +
+                $"status='{StatusTitle.Text}/{StatusDetail.Text}' pause='{PauseButton.Content}' toastVisible={ToastBorder.Visibility == Visibility.Visible}");
+            await CaptureAsync(snapshotDir, "l10n-04-overview-zh-returned");
+
+            _view = "settings";
+            NavSettings.IsChecked = true;
+            MainScroll.ScrollToTop();
+            ShowView();
+            await SettleAsync();
+            Note("settings-zh-returned", $"page='{PageTitle.Text}' subtitle='{PageSubtitle.Text}' language={Loc.Current}");
+            await CaptureAsync(snapshotDir, "l10n-05-settings-zh-returned");
+
+            // A blocked atomic-write temp path exercises the failure path on disposable test data.
+            string blocker = Path.Combine(_store.DataDir, "settings.json.tmp");
+            bool createdBlocker = false;
+            if (!File.Exists(blocker) && !Directory.Exists(blocker))
+            {
+                Directory.CreateDirectory(blocker);
+                createdBlocker = true;
+            }
+            try
+            {
+                string before = File.ReadAllText(_store.SettingsPath, System.Text.Encoding.UTF8);
+                LanguageEnOption.IsChecked = true;
+                LanguageEnOption.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                await SettleAsync();
+                string after = File.ReadAllText(_store.SettingsPath, System.Text.Encoding.UTF8);
+                Note("save-failure-zh",
+                    $"language={Loc.Current} saved={_store.Settings.Language} title='{Title}' page='{PageTitle.Text}' zh={LanguageZhOption.IsChecked} en={LanguageEnOption.IsChecked} " +
+                    $"diskUnchanged={before == after} toastVisible={ToastBorder.Visibility == Visibility.Visible} toast='{ToastText.Text}'");
+                await CaptureAsync(snapshotDir, "l10n-06-save-failure-zh");
+            }
+            finally
+            {
+                if (createdBlocker) Directory.Delete(blocker);
+            }
+
+            Note("final", $"language={Loc.Current} saved={_store.Settings.Language} englishTour={Directory.Exists(englishDir)} zhReturn={Loc.Current == Loc.Chinese}");
+        }
+        finally
+        {
+            Environment.CurrentDirectory = previousDirectory ?? "";
+        }
+    }
+
     internal async Task RunSnapshotTourAsync(string snapshotDir)
     {
         string? previousDirectory = Environment.CurrentDirectory;

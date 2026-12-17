@@ -28,6 +28,9 @@ public sealed class AppRow : INotifyPropertyChanged
     public string Name => App.Name;
     public string PathText => App.ExePath;
     public string CategoryLabel => App.CategoryLabel;
+    public string ToggleCategoryHint => Loc.T("点击在游戏 / 日用之间切换");
+    public string EnableHint => Loc.T("打开或关闭这款应用的时长记录");
+    public string DeleteHint => Loc.T("从列表中移除");
     public ImageSource? Icon { get; }
     public string Initial { get; }
     public SolidColorBrush AccentBrush { get; }

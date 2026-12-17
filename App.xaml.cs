@@ -32,6 +32,7 @@ public partial class App : Application
         bool testMode = false;
         string? dataDirArg = null;
         string? snapshotDir = null;
+        string? languageTourDir = null;
         string? startupSelfTestPath = null;
         for (int i = 0; i < e.Args.Length; i++)
         {
@@ -59,6 +60,11 @@ public partial class App : Application
             else if (string.Equals(arg, "--snapshots", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
             {
                 snapshotDir = e.Args[++i];
+                testMode = true;
+            }
+            else if (string.Equals(arg, "--language-tour", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
+            {
+                languageTourDir = e.Args[++i];
                 testMode = true;
             }
             else if (string.Equals(arg, "--startup-selftest", StringComparison.OrdinalIgnoreCase) && i + 1 < e.Args.Length)
@@ -120,6 +126,7 @@ public partial class App : Application
         {
             _store = new UsageStore(dataDir);
             _store.Initialize();
+            Loc.Initialize(_store.Settings.Language);
             if (!string.IsNullOrWhiteSpace(dataDirNotice)) _store.Log(dataDirNotice);
 
             if (!testMode)
@@ -141,6 +148,7 @@ public partial class App : Application
             _window = new MainWindow(_store);
             _window.HiddenToTray += OnWindowHiddenToTray;
             _window.AutoStartChanged += OnAutoStartChanged;
+            _window.LanguageChanged += OnLanguageChanged;
 
             _tracker = new TrackerService(_store);
             _tracker.Updated += UpdateTray;
@@ -150,6 +158,12 @@ public partial class App : Application
             if (!string.IsNullOrWhiteSpace(startupSelfTestPath))
             {
                 RunStartupSelfTest(startupSelfTestPath!);
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(languageTourDir))
+            {
+                // Development-only live language switch check; never compiled into Release.
+                _ = RunLanguageTourAsync(languageTourDir!);
                 return;
             }
             if (!string.IsNullOrWhiteSpace(snapshotDir))
@@ -182,7 +196,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             try { _store?.Log("启动失败：" + ex); } catch { }
-            MessageBox.Show("游时启动失败：\n" + ex.Message, "游时", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(Loc.T("游时启动失败：") + "\n" + ex.Message, Loc.T("游时"), MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }
@@ -226,15 +240,22 @@ public partial class App : Application
         if (_window != null && !_window.IsVisible)
         {
             bool on = _store?.Settings.AutoStart ?? false;
-            _tray?.ShowBalloon("游时", on ? "已开启开机自启动。" : "已关闭开机自启动。");
+            _tray?.ShowBalloon(Loc.T("游时"), Loc.T(on ? "已开启开机自启动。" : "已关闭开机自启动。"));
         }
+    }
+
+    private void OnLanguageChanged()
+    {
+        _lastTrayState = null;
+        _tray?.ApplyLanguage();
+        UpdateTray();
     }
 
     private void OnWindowHiddenToTray()
     {
         if (_trayHintShown) return;
         _trayHintShown = true;
-        _tray?.ShowBalloon("游时仍在后台记录", "双击托盘中的游时图标可重新打开；右键可暂停或退出。");
+        _tray?.ShowBalloon(Loc.T("游时仍在后台记录"), Loc.T("双击托盘中的游时图标可重新打开；右键可暂停或退出。"));
     }
 
     private void ShowMainWindow()
@@ -289,6 +310,22 @@ public partial class App : Application
             ExitApplication();
         }
     }
+
+    private async System.Threading.Tasks.Task RunLanguageTourAsync(string snapshotDir)
+    {
+        try
+        {
+            await _window!.RunLanguageTourAsync(snapshotDir);
+        }
+        catch (Exception ex)
+        {
+            try { _store?.Log("语言切换自检失败：" + ex); } catch { }
+        }
+        finally
+        {
+            ExitApplication();
+        }
+    }
 #endif
 
     private void ExitApplication()
@@ -305,6 +342,7 @@ public partial class App : Application
         {
             _window.HiddenToTray -= OnWindowHiddenToTray;
             _window.AutoStartChanged -= OnAutoStartChanged;
+            _window.LanguageChanged -= OnLanguageChanged;
         }
         if (_tracker != null)
         {

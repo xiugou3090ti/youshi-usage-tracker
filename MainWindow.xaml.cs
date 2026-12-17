@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private TrackerService? _tracker;
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _dateTimer;
+    private UiTextRegistry _uiText = null!;
 
     private PeriodType _periodType = PeriodType.Day;
     private DateTime _anchor = DateTime.Today;
@@ -56,11 +57,13 @@ public partial class MainWindow : Window
 
     public event Action? HiddenToTray;
     public event Action? AutoStartChanged;
+    public event Action? LanguageChanged;
 
     public MainWindow(UsageStore store)
     {
         _store = store;
         InitializeComponent();
+        _uiText = new UiTextRegistry(this);
 
         // The legend wraps if five long names do not fit on one row.
         LegendPanel.Height = double.NaN;
@@ -80,6 +83,8 @@ public partial class MainWindow : Window
         {
             if (_isReady && _view == "overview") UpdateChampionShareWidth();
         };
+
+        ApplyLanguageVisuals(false);
     }
 
     /// <summary>Called by App once the tracker exists (the window is constructed just before it).</summary>
@@ -132,6 +137,54 @@ public partial class MainWindow : Window
         ShowToast(message);
     }
 
+    // ------------------------------------------------------------------ language
+
+    private void ApplyLanguageVisuals(bool refresh)
+    {
+        _uiText.Apply();
+        SyncLanguageSelection();
+        if (IsInitialized) Title = Loc.T("游时 — 你的时间账本");
+        if (refresh && _isReady) ShowView();
+    }
+
+    private void SyncLanguageSelection()
+    {
+        bool english = Loc.Current == Loc.English;
+        if (LanguageEnOption.IsChecked != english) LanguageEnOption.IsChecked = english;
+        if (LanguageZhOption.IsChecked != !english) LanguageZhOption.IsChecked = !english;
+    }
+
+    private void LanguageOption_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioButton { Tag: string tag }) return;
+        string wanted = Loc.NormalizeLanguage(tag);
+        if (wanted == Loc.Current)
+        {
+            SyncLanguageSelection();
+            return;
+        }
+
+        string previous = Loc.Current;
+        Loc.Initialize(wanted);
+        _store.Settings.Language = Loc.Current;
+        bool saved = false;
+        try { saved = _store.SaveSettings(); } catch { saved = false; }
+        if (!saved)
+        {
+            // A failed write must not leave the interface claiming a preference was saved.
+            Loc.Initialize(previous);
+            _store.Settings.Language = Loc.Current;
+            ApplyLanguageVisuals(true);
+            ShowToast(Loc.T("未能保存设置，请检查存储目录的写入权限。"));
+            return;
+        }
+
+        _toastTimer.Stop();
+        ToastBorder.Visibility = Visibility.Collapsed;
+        ApplyLanguageVisuals(true);
+        LanguageChanged?.Invoke();
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -143,8 +196,7 @@ public partial class MainWindow : Window
             _lastToday = DateTime.Today;
         }
         SyncAutoStartSwitch();
-        UpdateTrackerIndicators();
-        if (_view == "apps") RefreshApps(); else RefreshOverview();
+        ShowView();
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -194,52 +246,52 @@ public partial class MainWindow : Window
         if (_tracker == null)
         {
             StatusDot.Fill = MutedBrush;
-            StatusTitle.Text = "准备中";
-            StatusDetail.Text = "正在初始化记录服务";
-            PauseButton.Content = "暂停记录";
+            StatusTitle.Text = Loc.T("准备中");
+            StatusDetail.Text = Loc.T("正在初始化记录服务");
+            PauseButton.Content = Loc.T("暂停记录");
             return;
         }
 
         if (_tracker.IsPaused)
         {
             StatusDot.Fill = OrangeBrush;
-            StatusTitle.Text = "已暂停";
-            StatusDetail.Text = "暂停期间不计入时长，点右上角可继续";
-            PauseButton.Content = "继续记录";
+            StatusTitle.Text = Loc.T("已暂停");
+            StatusDetail.Text = Loc.T("暂停期间不计入时长，点右上角可继续");
+            PauseButton.Content = Loc.T("继续记录");
         }
         else if (_tracker.IsLocked)
         {
             StatusDot.Fill = MutedBrush;
-            StatusTitle.Text = "已锁定";
-            StatusDetail.Text = "锁屏或会话断开期间不会计时";
-            PauseButton.Content = "暂停记录";
+            StatusTitle.Text = Loc.T("已锁定");
+            StatusDetail.Text = Loc.T("锁屏或会话断开期间不会计时");
+            PauseButton.Content = Loc.T("暂停记录");
         }
         else if (!_tracker.IsDisplayOn)
         {
             StatusDot.Fill = MutedBrush;
-            StatusTitle.Text = "屏幕已关闭";
-            StatusDetail.Text = "熄屏期间不计入亮屏时长或应用时长";
-            PauseButton.Content = "暂停记录";
+            StatusTitle.Text = Loc.T("屏幕已关闭");
+            StatusDetail.Text = Loc.T("熄屏期间不计入亮屏时长或应用时长");
+            PauseButton.Content = Loc.T("暂停记录");
         }
         else
         {
             StatusDot.Fill = AccentBrush;
-            StatusTitle.Text = "记录中";
-            PauseButton.Content = "暂停记录";
+            StatusTitle.Text = Loc.T("记录中");
+            PauseButton.Content = Loc.T("暂停记录");
             if (!string.IsNullOrEmpty(_tracker.ForegroundId))
             {
                 TrackedApp? app = _store.FindApp(_tracker.ForegroundId!);
                 string name = app?.Name ?? _tracker.ForegroundId!;
                 if (name.Length > 12) name = name.Substring(0, 11) + "…";
-                StatusDetail.Text = "正在使用：" + name;
+                StatusDetail.Text = Loc.F("正在使用：{0}", name);
             }
             else if (_tracker.RunningIds.Count > 0)
             {
-                StatusDetail.Text = $"{_tracker.RunningIds.Count} 款已启用的应用正在运行";
+                StatusDetail.Text = Loc.F("{0} 款已启用的应用正在运行", _tracker.RunningIds.Count);
             }
             else
             {
-                StatusDetail.Text = "后台待命中，仅统计已启用的应用";
+                StatusDetail.Text = Loc.T("后台待命中，仅统计已启用的应用");
             }
         }
     }
@@ -249,9 +301,9 @@ public partial class MainWindow : Window
     private void Nav_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not RadioButton { Tag: string tag }) return;
-        if (tag == "apps")
+        if (tag == "apps" || tag == "settings")
         {
-            _view = "apps";
+            _view = tag;
         }
         else
         {
@@ -271,20 +323,25 @@ public partial class MainWindow : Window
 
     private void ShowView()
     {
+        UpdateTrackerIndicators();
+        OverviewPanel.Visibility = _view == "overview" ? Visibility.Visible : Visibility.Collapsed;
+        AppsPanel.Visibility = _view == "apps" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = _view == "settings" ? Visibility.Visible : Visibility.Collapsed;
+
         if (_view == "apps")
         {
-            OverviewPanel.Visibility = Visibility.Collapsed;
-            AppsPanel.Visibility = Visibility.Visible;
-            PageTitle.Text = "应用管理";
-            PageSubtitle.Text = "只记录你选择的应用：默认关闭的项目、系统窗口和其他软件都不会进入时长统计。";
-            UpdateTrackerIndicators();
+            PageTitle.Text = Loc.T("应用管理");
+            PageSubtitle.Text = Loc.T("只记录你选择的应用：默认关闭的项目、系统窗口和其他软件都不会进入时长统计。");
             RefreshApps();
+        }
+        else if (_view == "settings")
+        {
+            PageTitle.Text = Loc.T("设置");
+            PageSubtitle.Text = Loc.T("选择界面语言，重启后也会记住这一选择。");
+            SyncLanguageSelection();
         }
         else
         {
-            AppsPanel.Visibility = Visibility.Collapsed;
-            OverviewPanel.Visibility = Visibility.Visible;
-            UpdateTrackerIndicators();
             RefreshOverview();
         }
     }
@@ -430,18 +487,29 @@ public partial class MainWindow : Window
         {
             return type switch
             {
-                PeriodType.Day => "今日",
-                PeriodType.Week => "本周",
-                _ => "本月",
+                PeriodType.Day => Loc.T("今日"),
+                PeriodType.Week => Loc.T("本周"),
+                _ => Loc.T("本月"),
             };
         }
         return type switch
         {
-            PeriodType.Day => range.Start.ToString("M月d日"),
-            PeriodType.Week => $"{range.Start:M月d日}–{range.Start.AddDays(6):M月d日}",
-            _ => range.Start.ToString("yyyy年M月"),
+            PeriodType.Day => range.Start.ToString(Loc.IsEnglish ? "MMM d" : "M月d日", Loc.Culture),
+            PeriodType.Week => Loc.IsEnglish
+                ? $"{range.Start.ToString("MMM d", Loc.Culture)} – {range.Start.AddDays(6).ToString("MMM d", Loc.Culture)}"
+                : $"{range.Start:M月d日}–{range.Start.AddDays(6):M月d日}",
+            _ => range.Start.ToString(Loc.IsEnglish ? "MMMM yyyy" : "yyyy年M月", Loc.Culture),
         };
     }
+
+    private static string DayCountLabel(int count) =>
+        Loc.IsEnglish ? (count == 1 ? "1 day" : $"{count} days") : $"{count} 天";
+
+    private static string AppCountLabel(int count) =>
+        Loc.IsEnglish ? (count == 1 ? "1 app" : $"{count} apps") : $"{count} 款";
+
+    private static string RecordedDaysLabel(int count) =>
+        Loc.IsEnglish ? (count == 1 ? "Recorded on 1 day" : $"Recorded on {count} days") : $"有记录 {count} 天";
 
     // ------------------------------------------------------------------ overview rendering
 
@@ -456,30 +524,34 @@ public partial class MainWindow : Window
 
         PageTitle.Text = _periodType switch
         {
-            PeriodType.Day => current ? "今日概览" : "按天统计",
-            PeriodType.Week => current ? "本周概览" : "按周统计",
-            _ => current ? "本月概览" : "按月统计",
+            PeriodType.Day => Loc.T(current ? "今日概览" : "按天统计"),
+            PeriodType.Week => Loc.T(current ? "本周概览" : "按周统计"),
+            _ => Loc.T(current ? "本月概览" : "按月统计"),
         };
         PageSubtitle.Text = _periodType switch
         {
-            PeriodType.Day => "亮屏总时长独立计时，同时看清每一款应用各自运行了多久。",
-            PeriodType.Week => "以周为单位回看亮屏时长，也看清每款应用各自的运行时间。",
-            _ => "以月为单位回看亮屏时长，也看清每款应用各自的运行时间。",
+            PeriodType.Day => Loc.T("亮屏总时长独立计时，同时看清每一款应用各自运行了多久。"),
+            PeriodType.Week => Loc.T("以周为单位回看亮屏时长，也看清每款应用各自的运行时间。"),
+            _ => Loc.T("以月为单位回看亮屏时长，也看清每款应用各自的运行时间。"),
         };
 
         PeriodRangeLabel.Text = Formatting.PeriodRangeText(_periodType, range.Start, today);
         PeriodRangeHint.Text = current
             ? _periodType switch
             {
-                PeriodType.Day => "今天 · 实时更新",
-                PeriodType.Week => $"本周 · 已过 {range.EffectiveDayCount} 天",
-                _ => $"本月 · 已过 {range.EffectiveDayCount} 天",
+                PeriodType.Day => Loc.T("今天 · 实时更新"),
+                PeriodType.Week => Loc.IsEnglish
+                    ? $"This week · {DayCountLabel(range.EffectiveDayCount)} elapsed"
+                    : $"本周 · 已过 {range.EffectiveDayCount} 天",
+                _ => Loc.IsEnglish
+                    ? $"This month · {DayCountLabel(range.EffectiveDayCount)} elapsed"
+                    : $"本月 · 已过 {range.EffectiveDayCount} 天",
             }
             : _periodType switch
             {
-                PeriodType.Day => "历史日期 · 已结算",
-                PeriodType.Week => "历史周 · 共 7 天",
-                _ => $"历史月份 · 共 {range.EffectiveDayCount} 天",
+                PeriodType.Day => Loc.T("历史日期 · 已结算"),
+                PeriodType.Week => Loc.T("历史周 · 共 7 天"),
+                _ => Loc.F("历史月份 · 共 {0} 天", range.EffectiveDayCount),
             };
         NextPeriodButton.IsEnabled = !current;
         TodayButton.IsEnabled = !current;
@@ -502,13 +574,13 @@ public partial class MainWindow : Window
         // Comparison with the previous period.
         if (screenTotal < 1 && previousTotal < 1)
         {
-            CompareText.Text = "较上一周期 · 暂无对比";
+            CompareText.Text = Loc.T("较上一周期 · 暂无对比");
             CompareText.Foreground = SecondaryBrush;
             CompareBadge.Background = NeutralBadgeBrush;
         }
         else if (previousTotal < 1)
         {
-            CompareText.Text = "较上一周期 · 新增记录";
+            CompareText.Text = Loc.T("较上一周期 · 新增记录");
             CompareText.Foreground = AccentBrush;
             CompareBadge.Background = UpBadgeBrush;
         }
@@ -517,19 +589,23 @@ public partial class MainWindow : Window
             double delta = (screenTotal - previousTotal) / previousTotal * 100.0;
             if (Math.Abs(delta) < 0.05)
             {
-                CompareText.Text = "较上一周期 · 基本持平";
+                CompareText.Text = Loc.T("较上一周期 · 基本持平");
                 CompareText.Foreground = SecondaryBrush;
                 CompareBadge.Background = NeutralBadgeBrush;
             }
             else if (delta > 0)
             {
-                CompareText.Text = $"较上一周期  ↑ {delta:0.0}%";
+                CompareText.Text = Loc.IsEnglish
+                    ? $"vs previous period  ↑ {delta:0.0}%"
+                    : $"较上一周期  ↑ {delta:0.0}%";
                 CompareText.Foreground = AccentBrush;
                 CompareBadge.Background = UpBadgeBrush;
             }
             else
             {
-                CompareText.Text = $"较上一周期  ↓ {Math.Abs(delta):0.0}%";
+                CompareText.Text = Loc.IsEnglish
+                    ? $"vs previous period  ↓ {Math.Abs(delta):0.0}%"
+                    : $"较上一周期  ↓ {Math.Abs(delta):0.0}%";
                 CompareText.Foreground = OrangeBrush;
                 CompareBadge.Background = DownBadgeBrush;
             }
@@ -537,24 +613,26 @@ public partial class MainWindow : Window
 
         HeroTotalText.Text = screenTotal > 0
             ? Formatting.FormatStat(screenTotal)
-            : (!hasScreenHistory && aggregates.Count > 0 ? "—" : "0 分钟");
+            : (!hasScreenHistory && aggregates.Count > 0 ? "—" : Loc.T("0 分钟"));
         bool legacyWithoutScreenData = !hasScreenHistory && aggregates.Count > 0;
         HeroSubText.Text = screenTotal > 0
-            ? "屏幕点亮才计时 · 与打开的应用数量无关"
+            ? Loc.T("屏幕点亮才计时 · 与打开的应用数量无关")
             : legacyWithoutScreenData
-                ? "旧版记录不含亮屏时长，升级后开始累计"
+                ? Loc.T("旧版记录不含亮屏时长，升级后开始累计")
                 : _tracker?.IsPaused == true
-                    ? "亮屏计时已暂停，点右上角可继续"
+                    ? Loc.T("亮屏计时已暂停，点右上角可继续")
                     : _tracker != null && !_tracker.IsDisplayOn
-                        ? "屏幕已关闭，亮屏后继续计时"
-                        : "屏幕点亮后自动累计 · 与打开的应用数量无关";
-        HeroAppCountText.Text = aggregates.Count > 0 ? $"{aggregates.Count} 款应用有记录" : "还没有应用记录";
+                        ? Loc.T("屏幕已关闭，亮屏后继续计时")
+                        : Loc.T("屏幕点亮后自动累计 · 与打开的应用数量无关");
+        HeroAppCountText.Text = aggregates.Count > 0
+            ? Loc.IsEnglish ? $"{AppCountLabel(aggregates.Count)} with activity" : $"{aggregates.Count} 款应用有记录"
+            : Loc.T("还没有应用记录");
 
         ChartTitleText.Text = _periodType switch
         {
-            PeriodType.Day => current ? "今日 · 亮屏分布" : "当日 · 亮屏分布",
-            PeriodType.Week => current ? "本周 · 每日亮屏" : "当周 · 每日亮屏",
-            _ => current ? "本月 · 每日亮屏" : "当月 · 每日亮屏",
+            PeriodType.Day => Loc.T(current ? "今日 · 亮屏分布" : "当日 · 亮屏分布"),
+            PeriodType.Week => Loc.T(current ? "本周 · 每日亮屏" : "当周 · 每日亮屏"),
+            _ => Loc.T(current ? "本月 · 每日亮屏" : "当月 · 每日亮屏"),
         };
 
         UpdateLegend();
@@ -577,20 +655,22 @@ public partial class MainWindow : Window
         if (totalRunSeconds <= 0)
         {
             DonutCenterValue.Text = "—";
-            DonutCenterLabel.Text = "暂无记录";
-            DonutNote.Text = "开始记录后显示分类占比";
+            DonutCenterLabel.Text = Loc.T("暂无记录");
+            DonutNote.Text = Loc.T("开始记录后显示分类占比");
         }
         else
         {
             double gamePct = gameSeconds / totalRunSeconds * 100.0;
             double dailyPct = dailySeconds / totalRunSeconds * 100.0;
             DonutCenterValue.Text = $"{Math.Round(gamePct):0}%";
-            DonutCenterLabel.Text = "游戏占比";
+            DonutCenterLabel.Text = Loc.T("游戏占比");
             DonutNote.Text = gameSeconds <= 0
-                ? "当前记录全部来自日用软件"
+                ? Loc.T("当前记录全部来自日用软件")
                 : dailySeconds <= 0
-                    ? "当前记录全部来自游戏"
-                    : $"游戏 {gamePct:0}% · 日用 {dailyPct:0}%";
+                    ? Loc.T("当前记录全部来自游戏")
+                    : Loc.IsEnglish
+                        ? $"Games {gamePct:0}% · Daily {dailyPct:0}%"
+                        : $"游戏 {gamePct:0}% · 日用 {dailyPct:0}%";
         }
 
         UpdateChampion(aggregates, totalRunSeconds, range);
@@ -616,7 +696,7 @@ public partial class MainWindow : Window
                 {
                     segments.Add(new TrendSegment
                     {
-                        Name = "亮屏",
+                        Name = Loc.T("亮屏"),
                         Hours = seconds / 3600.0,
                         Brush = AccentBrush,
                     });
@@ -641,20 +721,25 @@ public partial class MainWindow : Window
             {
                 segments.Add(new TrendSegment
                 {
-                    Name = "亮屏",
+                    Name = Loc.T("亮屏"),
                     Hours = seconds / 3600.0,
                     Brush = AccentBrush,
                 });
             }
 
-            string weekdayShort = "周" + "日一二三四五六"[(int)date.DayOfWeek];
-            string title = $"{date:M月d日} · {Formatting.Weekday(date)}" + (date.Date == today.Date ? " · 今天" : "");
+            bool isToday = date.Date == today.Date;
+            string weekdayShort = Loc.IsEnglish
+                ? date.ToString("ddd", Loc.Culture)
+                : "周" + "日一二三四五六"[(int)date.DayOfWeek];
+            string title = Loc.IsEnglish
+                ? $"{date.ToString("MMM d", Loc.Culture)} · {Formatting.Weekday(date)}" + (isToday ? " · " + Loc.T("今天") : "")
+                : $"{date:M月d日} · {Formatting.Weekday(date)}" + (isToday ? " · 今天" : "");
             if (_periodType == PeriodType.Week)
             {
                 buckets.Add(new TrendBucket
                 {
                     AxisLabel = date.ToString("M/d"),
-                    SubLabel = date.Date == today.Date ? "今天" : weekdayShort,
+                    SubLabel = isToday ? Loc.T("今天") : weekdayShort,
                     TooltipTitle = title,
                     Segments = segments,
                 });
@@ -675,7 +760,7 @@ public partial class MainWindow : Window
     private void UpdateLegend()
     {
         LegendPanel.Children.Clear();
-        LegendPanel.Children.Add(CreateLegendItem("亮屏时长", AccentBrush));
+        LegendPanel.Children.Add(CreateLegendItem(Loc.T("亮屏时长"), AccentBrush));
     }
 
     private static StackPanel CreateLegendItem(string name, Brush brush)
@@ -712,9 +797,9 @@ public partial class MainWindow : Window
         if (aggregates.Count == 0)
         {
             _championShare = 0;
-            ChampionName.Text = "暂无记录";
-            ChampionSub.Text = "开始使用后显示最常运行的应用";
-            ChampionCategory.Text = "暂无";
+            ChampionName.Text = Loc.T("暂无记录");
+            ChampionSub.Text = Loc.T("开始使用后显示最常运行的应用");
+            ChampionCategory.Text = Loc.T("暂无");
             ChampionCategory.Foreground = SecondaryBrush;
             ChampionCategoryBadge.Background = NeutralBadgeBrush;
             ChampionInitial.Text = "—";
@@ -732,7 +817,7 @@ public partial class MainWindow : Window
         // period's total recorded app run time. The independent screen-on total is not involved.
         _championShare = totalRunSeconds > 0 ? Math.Min(1, Math.Max(0, top.RunSeconds / totalRunSeconds)) : 0;
         ChampionName.Text = top.Name;
-        ChampionSub.Text = (top.App == null ? "已移除的应用" : top.App.CategoryLabel) + $" · 有记录 {top.ActiveDays} 天";
+        ChampionSub.Text = (top.App == null ? Loc.T("已移除的应用") : top.App.CategoryLabel) + " · " + RecordedDaysLabel(top.ActiveDays);
         ChampionInitial.Text = UiHelpers.Initial(top.Name);
         ChampionInitial.Foreground = UiHelpers.BrushFromHex(top.Color);
         ChampionIcon.Source = top.App != null ? IconService.GetIcon(top.App) : null;
@@ -740,24 +825,26 @@ public partial class MainWindow : Window
 
         if (top.App == null)
         {
-            ChampionCategory.Text = "已移除";
+            ChampionCategory.Text = Loc.T("已移除");
             ChampionCategory.Foreground = SecondaryBrush;
             ChampionCategoryBadge.Background = NeutralBadgeBrush;
         }
         else if (top.App.Category == AppCategory.Game)
         {
-            ChampionCategory.Text = "游戏";
+            ChampionCategory.Text = Loc.T("游戏");
             ChampionCategory.Foreground = AccentBrush;
             ChampionCategoryBadge.Background = UiHelpers.TintBrush("#C8F36A", 28);
         }
         else
         {
-            ChampionCategory.Text = "日用";
+            ChampionCategory.Text = Loc.T("日用");
             ChampionCategory.Foreground = CyanBrush;
             ChampionCategoryBadge.Background = UiHelpers.TintBrush("#63D7E6", 28);
         }
 
-        ChampionShareText.Text = $"占本期 {_championShare * 100:0.0}%";
+        ChampionShareText.Text = Loc.IsEnglish
+            ? $"of period total {_championShare * 100:0.0}%"
+            : $"占本期 {_championShare * 100:0.0}%";
         ChampionShareBar.Background = UiHelpers.BrushFromHex(top.Color);
         UpdateChampionShareWidth();
     }
@@ -771,8 +858,8 @@ public partial class MainWindow : Window
 
     private void UpdateRanking(List<AppAggregate> aggregates, double totalRunSeconds, PeriodRange range)
     {
-        RankingCaption.Text = "按运行时长 · " + PeriodShortLabel(_periodType, range);
-        RankingCountText.Text = $"{aggregates.Count} 款";
+        RankingCaption.Text = (Loc.IsEnglish ? "By runtime · " : "按运行时长 · ") + PeriodShortLabel(_periodType, range);
+        RankingCountText.Text = AppCountLabel(aggregates.Count);
         EmptyState.Visibility = aggregates.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         var rows = new List<RankingRow>();
@@ -806,10 +893,10 @@ public partial class MainWindow : Window
                 RankBrush = rankBrush,
                 Name = app.Name,
                 TimeText = Formatting.FormatCompact(app.RunSeconds),
-                SubText = "前台活跃 " + Formatting.FormatCompact(app.ForegroundSeconds),
-                ShareText = $"占比 {share * 100:0.0}%",
+                SubText = (Loc.IsEnglish ? "Foreground " : "前台活跃 ") + Formatting.FormatCompact(app.ForegroundSeconds),
+                ShareText = Loc.IsEnglish ? $"Share {share * 100:0.0}%" : $"占比 {share * 100:0.0}%",
                 BarWidth = share > 0 ? Math.Max(4, Math.Min(70, 70 * share)) : 0,
-                CategoryLabel = removed ? "已移除" : app.App!.CategoryLabel,
+                CategoryLabel = removed ? Loc.T("已移除") : app.App!.CategoryLabel,
                 AccentBrush = accent,
                 CategoryBrush = categoryBrush,
                 CategoryTint = categoryTint,
@@ -832,39 +919,47 @@ public partial class MainWindow : Window
             if (hourly[bestHour] > 1e-9)
             {
                 Insight1Value.Text = $"{bestHour:00}:00 – {bestHour + 1:00}:00";
-                Insight1Note.Text = $"该时段亮屏 {Formatting.FormatCompact(hourly[bestHour])}";
+                Insight1Note.Text = Loc.IsEnglish
+                    ? $"Screen-on this hour · {Formatting.FormatCompact(hourly[bestHour])}"
+                    : $"该时段亮屏 {Formatting.FormatCompact(hourly[bestHour])}";
             }
             else
             {
-                Insight1Value.Text = "暂无记录";
-                Insight1Note.Text = "亮屏分时数据积累后自动生成";
+                Insight1Value.Text = Loc.T("暂无记录");
+                Insight1Note.Text = Loc.T("亮屏分时数据积累后自动生成");
             }
             Insight2Value.Text = Formatting.FormatStat(screenTotal / Math.Max(1, range.EffectiveDayCount));
         }
         else
         {
-            Insight1Value.Text = "暂无记录";
-            Insight1Note.Text = "亮屏数据积累后自动生成";
-            Insight2Value.Text = !hasScreenHistory && aggregates.Count > 0 ? "暂无记录" : "0 分钟";
+            Insight1Value.Text = Loc.T("暂无记录");
+            Insight1Note.Text = Loc.T("亮屏数据积累后自动生成");
+            Insight2Value.Text = !hasScreenHistory && aggregates.Count > 0 ? Loc.T("暂无记录") : Loc.T("0 分钟");
         }
 
         if (aggregates.Count > 0)
         {
             int gameCount = aggregates.Count(a => a.App?.Category == AppCategory.Game);
             int dailyCount = aggregates.Count - gameCount;
-            Insight3Value.Text = $"{aggregates.Count} 款";
-            Insight3Note.Text = $"{gameCount} 款游戏 · {dailyCount} 款日用";
+            Insight3Value.Text = AppCountLabel(aggregates.Count);
+            Insight3Note.Text = Loc.IsEnglish
+                ? $"{(gameCount == 1 ? "1 game" : $"{gameCount} games")} · {(dailyCount == 1 ? "1 daily app" : $"{dailyCount} daily apps")}"
+                : $"{gameCount} 款游戏 · {dailyCount} 款日用";
         }
         else
         {
-            Insight3Value.Text = "0 款";
-            Insight3Note.Text = "只统计已启用的应用";
+            Insight3Value.Text = AppCountLabel(0);
+            Insight3Note.Text = Loc.T("只统计已启用的应用");
         }
 
         int effectiveDays = Math.Max(1, range.EffectiveDayCount);
         Insight2Note.Text = current
-            ? $"按已过去的 {effectiveDays} 个自然日计算"
-            : $"按 {effectiveDays} 个自然日计算";
+            ? Loc.IsEnglish
+                ? $"Average so far · {DayCountLabel(effectiveDays)}"
+                : $"按已过去的 {effectiveDays} 个自然日计算"
+            : Loc.IsEnglish
+                ? $"Average over {DayCountLabel(effectiveDays)}"
+                : $"按 {effectiveDays} 个自然日计算";
     }
 
     // ------------------------------------------------------------------ autostart
@@ -889,8 +984,8 @@ public partial class MainWindow : Window
             if (!StartupService.TrySetEnabled(wanted, out usedStartupFolder, out string error))
             {
                 SyncAutoStartSwitch();
-                if (IsVisible) ShowToast("设置开机自启动失败：" + error);
-                else MessageBox.Show("设置开机自启动失败：\n" + error, "游时", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (IsVisible) ShowToast(Loc.T("设置开机自启动失败：") + error);
+                else MessageBox.Show(Loc.T("设置开机自启动失败：") + "\n" + error, Loc.T("游时"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
         }
@@ -901,11 +996,11 @@ public partial class MainWindow : Window
         AutoStartChanged?.Invoke();
 
         if (!StartupService.IntegrationEnabled)
-            ShowToast(wanted ? "已保存开机自启动开关（测试模式未写入系统启动项）。" : "已关闭开机自启动开关（测试模式）。");
+            ShowToast(Loc.T(wanted ? "已保存开机自启动开关（测试模式未写入系统启动项）。" : "已关闭开机自启动开关（测试模式）。"));
         else if (wanted && usedStartupFolder)
-            ShowToast("注册表启动项被系统限制，已改用“启动”文件夹设置开机自启。登录 Windows 后会在后台安静记录。");
+            ShowToast(Loc.T("注册表启动项被系统限制，已改用“启动”文件夹设置开机自启。登录 Windows 后会在后台安静记录。"));
         else
-            ShowToast(wanted ? "已开启开机自启动，登录 Windows 后会在后台安静记录。" : "已关闭开机自启动。");
+            ShowToast(Loc.T(wanted ? "已开启开机自启动，登录 Windows 后会在后台安静记录。" : "已关闭开机自启动。"));
     }
 
     // ------------------------------------------------------------------ app manager
@@ -928,7 +1023,7 @@ public partial class MainWindow : Window
     {
         int total = _store.Settings.Apps.Count;
         int enabled = _store.Settings.Apps.Count(a => a.Enabled);
-        AppsCountText.Text = $"共 {total} 款 · 已启用 {enabled} 款";
+        AppsCountText.Text = Loc.IsEnglish ? $"{AppCountLabel(total)} · {enabled} enabled" : $"共 {total} 款 · 已启用 {enabled} 款";
     }
 
     private void RefreshApps()
@@ -954,8 +1049,8 @@ public partial class MainWindow : Window
         AppsList.ItemsSource = rows;
         UpdateAppsCount();
         EmptyAppsText.Text = _store.Settings.Apps.Count == 0
-            ? "列表里还没有应用，点击“添加应用”或“扫描本机应用”开始。"
-            : "没有找到匹配的应用，试试别的关键词或筛选条件。";
+            ? Loc.T("列表里还没有应用，点击“添加应用”或“扫描本机应用”开始。")
+            : Loc.T("没有找到匹配的应用，试试别的关键词或筛选条件。");
         EmptyAppsText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -965,8 +1060,8 @@ public partial class MainWindow : Window
         _tracker?.AfterAppsChanged();
         UpdateAppsCount();
         ShowToast(row.Enabled
-            ? $"已启用「{row.Name}」，后续运行时间会计入统计。"
-            : $"已暂停记录「{row.Name}」，已有历史时长会保留。");
+            ? Loc.F("已启用「{0}」，后续运行时间会计入统计。", row.Name)
+            : Loc.F("已暂停记录「{0}」，已有历史时长会保留。", row.Name));
     }
 
     private void ToggleCategory_Click(object sender, RoutedEventArgs e)
@@ -975,15 +1070,15 @@ public partial class MainWindow : Window
         row.App.Category = row.App.Category == AppCategory.Game ? AppCategory.Daily : AppCategory.Game;
         _store.SaveSettings();
         RefreshApps();
-        ShowToast($"已将「{row.Name}」切换为{row.App.CategoryLabel}。");
+        ShowToast(Loc.F("已将「{0}」切换为{1}。", row.Name, row.App.CategoryLabel));
     }
 
     private void DeleteApp_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: AppRow row }) return;
         _pendingRemoveId = row.App.Id;
-        ConfirmTitleText.Text = $"移除「{row.Name}」？";
-        ConfirmMessageText.Text = "移除后不再记录这款应用，但已经保存的历史时长仍会保留。之后重新添加同一程序，就能恢复历史统计。";
+        ConfirmTitleText.Text = Loc.F("移除「{0}」？", row.Name);
+        ConfirmMessageText.Text = Loc.T("移除后不再记录这款应用，但已经保存的历史时长仍会保留。之后重新添加同一程序，就能恢复历史统计。");
         ConfirmOverlay.Visibility = Visibility.Visible;
     }
 
@@ -1006,7 +1101,7 @@ public partial class MainWindow : Window
         _store.SaveSettings();
         _tracker?.AfterAppsChanged();
         RefreshApps();
-        ShowToast($"已移除「{app.Name}」，历史时长仍会保留。");
+        ShowToast(Loc.F("已移除「{0}」，历史时长仍会保留。", app.Name));
     }
 
     private void ScanAppsButton_Click(object sender, RoutedEventArgs e)
@@ -1023,12 +1118,12 @@ public partial class MainWindow : Window
             }
             RefreshApps();
             ShowToast(added > 0
-                ? $"扫描完成，新发现 {added} 款应用，已加入列表（默认未启用）。"
-                : "扫描完成，没有发现新的应用。");
+                ? Loc.F("扫描完成，新发现 {0} 款应用，已加入列表（默认未启用）。", added)
+                : Loc.T("扫描完成，没有发现新的应用。"));
         }
         catch (Exception ex)
         {
-            ShowToast("扫描应用失败：" + ex.Message);
+            ShowToast(Loc.T("扫描应用失败：") + ex.Message);
         }
         finally
         {
@@ -1062,8 +1157,8 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "选择要记录的游戏或日用软件",
-            Filter = "应用程序 (*.exe)|*.exe|所有文件 (*.*)|*.*",
+            Title = Loc.T("选择要记录的游戏或日用软件"),
+            Filter = Loc.T("应用程序 (*.exe)|*.exe|所有文件 (*.*)|*.*"),
             CheckFileExists = true,
             Multiselect = false,
         };
@@ -1100,7 +1195,7 @@ public partial class MainWindow : Window
         string rawPath = (AddPathBox.Text ?? "").Trim().Trim('"').Trim();
         if (rawPath.Length == 0)
         {
-            ShowAddError("请填写或浏览选择程序路径（.exe）。");
+            ShowAddError(Loc.T("请填写或浏览选择程序路径（.exe）。"));
             AddPathBox.Focus();
             return;
         }
@@ -1112,19 +1207,19 @@ public partial class MainWindow : Window
         }
         catch
         {
-            ShowAddError("路径格式不正确，请重新选择程序文件。");
+            ShowAddError(Loc.T("路径格式不正确，请重新选择程序文件。"));
             AddPathBox.Focus();
             return;
         }
         if (!File.Exists(fullPath))
         {
-            ShowAddError("找不到这个程序，请检查路径是否正确。");
+            ShowAddError(Loc.T("找不到这个程序，请检查路径是否正确。"));
             AddPathBox.Focus();
             return;
         }
         if (!string.Equals(Path.GetExtension(fullPath), ".exe", StringComparison.OrdinalIgnoreCase))
         {
-            ShowAddError("请选择 .exe 程序文件。");
+            ShowAddError(Loc.T("请选择 .exe 程序文件。"));
             AddPathBox.Focus();
             return;
         }
@@ -1133,7 +1228,7 @@ public partial class MainWindow : Window
         TrackedApp? existing = _store.Settings.Apps.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
         if (existing != null)
         {
-            ShowAddError($"列表中已经有了「{existing.Name}」（同名程序只需添加一次）。");
+            ShowAddError(Loc.F("列表中已经有了「{0}」（同名程序只需添加一次）。", existing.Name));
             return;
         }
 
@@ -1159,7 +1254,7 @@ public partial class MainWindow : Window
         _tracker?.AfterAppsChanged();
         HideAddDialog();
         RefreshApps();
-        ShowToast($"已添加「{app.Name}」并开始记录。");
+        ShowToast(Loc.F("已添加「{0}」并开始记录。", app.Name));
     }
 
     // ------------------------------------------------------------------ toast

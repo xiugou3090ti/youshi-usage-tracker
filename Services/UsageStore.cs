@@ -85,6 +85,7 @@ public sealed class UsageStore
     private void NormalizeSettings()
     {
         Settings.Apps ??= new List<TrackedApp>();
+        Settings.Language = Loc.NormalizeLanguage(Settings.Language);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var clean = new List<TrackedApp>();
         foreach (TrackedApp app in Settings.Apps)
@@ -168,9 +169,9 @@ public sealed class UsageStore
 
     public TrackedApp? FindApp(string id) => Settings.Apps.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
 
-    public void SaveSettings()
+    public bool SaveSettings()
     {
-        WriteAtomic(SettingsPath, JsonSerializer.Serialize(Settings, JsonOptions));
+        return WriteAtomic(SettingsPath, JsonSerializer.Serialize(Settings, JsonOptions));
     }
 
     public void SaveUsage()
@@ -178,7 +179,7 @@ public sealed class UsageStore
         WriteAtomic(UsagePath, JsonSerializer.Serialize(Usage, JsonOptions));
     }
 
-    private void WriteAtomic(string path, string content)
+    private bool WriteAtomic(string path, string content)
     {
         try
         {
@@ -186,10 +187,12 @@ public sealed class UsageStore
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, content, new UTF8Encoding(false));
             File.Move(tmp, path, true);
+            return true;
         }
         catch (Exception ex)
         {
             Log($"写入 {Path.GetFileName(path)} 失败：{ex.Message}");
+            return false;
         }
     }
 

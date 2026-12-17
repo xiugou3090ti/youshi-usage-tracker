@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using YouShi;
 using YouShi.Services;
 
 namespace YouShi.Controls;
@@ -40,7 +41,6 @@ public sealed class TrendChart : FrameworkElement
     private int _hover = -1;
     private double _layoutSlot = 1;
 
-    private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("zh-CN");
     private static readonly Typeface Regular = new(new FontFamily("Microsoft YaHei UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private static readonly Typeface Medium = new(new FontFamily("Microsoft YaHei UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly Typeface Bold = new(new FontFamily("Microsoft YaHei UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
@@ -90,7 +90,7 @@ public sealed class TrendChart : FrameworkElement
     private static FormattedText MakeText(string text, double size, Brush brush, Typeface face, double maxWidth = 0)
     {
         double dpi = 1.0;
-        var ft = new FormattedText(text ?? "", Culture, FlowDirection.LeftToRight, face, size, brush, dpi);
+        var ft = new FormattedText(text ?? "", Loc.Culture, FlowDirection.LeftToRight, face, size, brush, dpi);
         if (maxWidth > 0)
         {
             ft.MaxTextWidth = maxWidth;
@@ -233,7 +233,7 @@ public sealed class TrendChart : FrameworkElement
             foreach (TrendSegment s in segments.Take(maxRows - 1))
                 rows.Add((s.Brush, s.Name, Formatting.FormatCompact(s.Hours * 3600)));
             double otherHours = segments.Skip(maxRows - 1).Sum(s => s.Hours);
-            rows.Add((UiHelpers.BrushFromHex("#5B6B82"), "其他", Formatting.FormatCompact(otherHours * 3600)));
+            rows.Add((UiHelpers.BrushFromHex("#5B6B82"), Loc.T("其他"), Formatting.FormatCompact(otherHours * 3600)));
         }
         else
         {
@@ -241,8 +241,9 @@ public sealed class TrendChart : FrameworkElement
                 rows.Add((s.Brush, s.Name, Formatting.FormatCompact(s.Hours * 3600)));
         }
 
-        string title = string.IsNullOrEmpty(bucket.TooltipTitle) ? "亮屏时长" : bucket.TooltipTitle;
-        string totalText = "共 " + Formatting.FormatCompact(bucket.TotalHours * 3600);
+        string title = string.IsNullOrEmpty(bucket.TooltipTitle) ? Loc.T("亮屏时长") : bucket.TooltipTitle;
+        string totalAmount = Formatting.FormatCompact(bucket.TotalHours * 3600);
+        string totalText = Loc.IsEnglish ? "Total " + totalAmount : "共 " + totalAmount;
         FormattedText titleText = MakeText(title, 12.5, TextBrush, Bold, 250);
         FormattedText totalTextFormatted = MakeText(totalText, 11.5, SubLightBrush, Regular);
 
